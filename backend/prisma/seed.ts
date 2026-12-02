@@ -1,0 +1,123 @@
+import 'dotenv/config';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
+import { PrismaPg } from '@prisma/adapter-pg';
+import {
+  PrismaClient,
+  Role,
+  Category,
+  ReportStatus,
+} from '../src/generated/prisma/client.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+// Read db.json from the frontend folder
+const dbJsonPath = resolve(__dirname, '../../jomnouy/db.json');
+const dbData = JSON.parse(readFileSync(dbJsonPath, 'utf-8'));
+
+const prisma = new PrismaClient({
+  adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
+});
+
+async function main() {
+  console.log('Seeding database from jomnouy/db.json...');
+
+  await prisma.$transaction(async (tx) => {
+    // Keep the reset and all seed writes atomic.
+    await tx.$executeRawUnsafe(
+      'TRUNCATE TABLE "Pin", "Report", "Comment", "Post", "User" RESTART IDENTITY CASCADE;',
+    );
+
+    // 1. Seed Users
+    for (const user of dbData.users) {
+      await tx.user.create({
+        data: {
+          id: user.id,
+          name: user.name,
+          role: user.name === 'Moderator' ? Role.moderator : Role.member,
+        },
+      });
+    }
+    console.log(`Seeded ${dbData.users.length} users`);
+
+    // 2. Seed Posts
+    for (const post of dbData.posts) {
+      await tx.post.create({
+        data: {
+          id: post.id,
+          userId: post.userId,
+          authorName: post.authorName,
+          title: post.title,
+          content: post.content,
+          category: post.category as Category,
+          isClosed: Boolean(post.isClosed),
+          createdAt: new Date(post.createdAt),
+        },
+      });
+    }
+    console.log(`Seeded ${dbData.posts.length} posts`);
+
+    // 3. Seed Comments
+    for (const comment of dbData.comments) {
+      await tx.comment.create({
+        data: {
+          id: comment.id,
+          postId: comment.postId,
+          userId: comment.userId,
+          authorName: comment.authorName,
+          content: comment.content,
+        },
+      });
+    }
+    console.log(`Seeded ${dbData.comments.length} comments`);
+
+    // 4. Seed Reports
+    for (const report of dbData.reports) {
+      await tx.report.create({
+        data: {
+          id: report.id,
+          reporterId: report.reporterId,
+          reason: report.reason,
+          postId: report.postId ?? null,
+          commentId: report.commentId ?? null,
+          status: (report.status ?? 'pending') as ReportStatus,
+          createdAt: new Date(report.createdAt),
+        },
+      });
+    }
+    console.log(`Seeded ${dbData.reports.length} reports`);
+
+    // 5. Seed Pins
+    for (const pin of dbData.pins) {
+      await tx.pin.create({
+        data: {
+          id: pin.id,
+          userId: pin.userId,
+          postId: pin.postId,
+        },
+      });
+    }
+    console.log(`Seeded ${dbData.pins.length} pins`);
+
+    // 6. Reset PostgreSQL ID sequences to the maximum ID in each table
+    // This prevents collision when new records are inserted via API
+    const tables = ['User', 'Post', 'Comment', 'Report', 'Pin'];
+    for (const table of tables) {
+      await tx.$executeRawUnsafe(
+        `SELECT setval(pg_get_serial_sequence('"${table}"', 'id'), COALESCE(MAX(id), 1), MAX(id) IS NOT NULL) FROM "${table}";`,
+      );
+    }
+    console.log('Reset all PostgreSQL ID sequences successfully.');
+  });
+}
+
+try {
+  await main();
+} catch (error) {
+  console.error('Seeding failed:', error);
+  process.exit(1);
+} finally {
+  await prisma.$disconnect();
+}

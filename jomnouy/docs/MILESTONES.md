@@ -34,3 +34,19 @@ I moved Story 2 (blocklist filters for users and topics), Story 8 (location tagg
 **Inside the component:**
 - **Form inputs, validation flags, and submission errors (`CreatePostView` — `category`, `title`, `content`, `submitted`, `submitting`, `submitError`, plus `PostCard` edit/menu state):** What the user types into the form or edit box is temporary UI state. Once they submit the form or leave the page, that data is not needed anywhere else and can reset.
 - **Search box text and mobile sidebar drawer toggle (`AppHeader` `search`, `App.vue` `isMobileNavOpen`):** What is currently typed in the search box and whether the mobile drawer is open only affect the local UI, while actual filtering is driven by the URL route query (`?category=` and `?q=`).
+
+---
+
+## M2 Backend API (week 7)
+
+- [x] API contract and ERD are documented in `docs/`
+- [x] NestJS resource modules use Prisma-backed services and validated DTOs
+- [x] Prisma schema, initial migration, seed script, Docker Compose file, and `.env.example` are present; migration and seed verified on a fresh database
+- [x] README documents database setup, migration, seeding, and starting the API
+- [x] Backend build and lint pass; 5 API e2e checks pass
+- [x] Re-run the documented HTTP status-code checks against the live PostgreSQL-backed API
+- [ ] Push the M2 branch, merge the PR, and create/push the `m2` tag
+
+### Explain: Where are the many-side foreign keys, and why is Pin a join table?
+
+Each post has one author, but a user can write many posts, so `Post.userId` stores the foreign key on the many side. A user can pin many posts and each post can be pinned by many users, so `Pin` stores each user-post pair; its unique constraint prevents the same user from pinning the same post twice.

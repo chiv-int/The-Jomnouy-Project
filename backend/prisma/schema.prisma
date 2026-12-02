@@ -1,0 +1,97 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  member
+  moderator
+}
+
+enum Category {
+  Question
+  Help
+  Rent
+  Sell
+}
+
+enum ReportStatus {
+  pending
+  resolved
+  dismissed
+}
+
+model User {
+  id       Int       @id @default(autoincrement())
+  name     String    @db.VarChar(50)
+  role     Role      @default(member)
+  posts    Post[]
+  comments Comment[]
+  reports  Report[]
+  pins     Pin[]
+}
+
+model Post {
+  id         Int       @id @default(autoincrement())
+  userId     Int
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  authorName String    @db.VarChar(50)
+  title      String    @db.VarChar(100)
+  content    String    @db.Text
+  category   Category
+  isClosed   Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+  comments   Comment[]
+  reports    Report[]
+  pins       Pin[]
+
+  @@index([userId])
+  @@index([category])
+}
+
+model Comment {
+  id         Int      @id @default(autoincrement())
+  postId     Int
+  post       Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  userId     Int
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  authorName String   @db.VarChar(50)
+  content    String   @db.Text
+  reports    Report[]
+
+  @@index([postId])
+  @@index([userId])
+}
+
+model Report {
+  id         Int          @id @default(autoincrement())
+  reporterId Int
+  reporter   User         @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  reason     String       @db.VarChar(255)
+  postId     Int?
+  post       Post?        @relation(fields: [postId], references: [id], onDelete: Cascade)
+  commentId  Int?
+  comment    Comment?     @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  status     ReportStatus @default(pending)
+  createdAt  DateTime     @default(now())
+
+  @@index([reporterId])
+  @@index([postId])
+  @@index([commentId])
+}
+
+model Pin {
+  id     Int  @id @default(autoincrement())
+  userId Int
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  postId Int
+  post   Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, postId])
+  @@index([userId])
+  @@index([postId])
+}

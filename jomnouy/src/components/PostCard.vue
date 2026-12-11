@@ -1,38 +1,48 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import ItemActionsMenu from '@/components/ItemActionsMenu.vue'
+import SharePostButton from '@/components/SharePostButton.vue'
+import EditPostModal from '@/components/EditPostModal.vue'
+import ConfirmDeleteModal from '@/components/ConfirmDeleteModal.vue'
+import ReportModal from '@/components/ReportModal.vue'
 import { usePostsStore } from '@/stores/posts'
 import { useSessionStore } from '@/stores/session'
-import type { Post } from '@/types'
+import type { Pin, Post } from '@/types'
 
-const props = defineProps<{ post: Post }>()
+const props = defineProps<{
+  post: Post
+  showUnpin?: boolean
+  hidePin?: boolean
+  showPinnedBadge?: boolean
+}>()
+
+const emit = defineEmits<{
+  unpin: [postId: number]
+  pinToggled: [post: Post, pin: Pin | null]
+  updated: [post: Post]
+  deleted: [postId: number]
+}>()
 
 const session = useSessionStore()
 const postsStore = usePostsStore()
+
+// Local UI state for this card and its dialogs (kept out of stores).
 const commentCount = ref<number>(0)
-const isEditing = ref(false)
-const isConfirmingDelete = ref(false)
-const isDeleted = ref(false)
-const isMenuOpen = ref(false)
-
-const currentTitle = ref(props.post.title)
-const currentContent = ref(props.post.content)
-const localTitle = ref(props.post.title)
-const localContent = ref(props.post.content)
-
-watch(
-  () => props.post.title,
-  (val) => {
-    currentTitle.value = val
-  },
-)
-watch(
-  () => props.post.content,
-  (val) => {
-    currentContent.value = val
-  },
-)
+const activeModal = ref<'edit' | 'delete' | 'report' | null>(null)
+const pinBusy = ref(false)
+const deleteBusy = ref(false)
+const deleteError = ref('')
+const feedback = ref('')
+const actionError = ref('')
 
 const isOwner = computed(() => session.currentUser.id === props.post.userId)
+const pinned = computed(() => Boolean(props.showUnpin) || postsStore.isPinned(props.post.id))
+
+const formattedDate = computed(() => {
+  const date = new Date(props.post.createdAt)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+})
 
 onMounted(async () => {
   try {
@@ -40,170 +50,114 @@ onMounted(async () => {
   } catch {
     commentCount.value = 0
   }
-  window.addEventListener('click', closeMenu)
 })
 
-onUnmounted(() => {
-  window.removeEventListener('click', closeMenu)
-})
-
-function toggleMenu() {
-  isMenuOpen.value = !isMenuOpen.value
+async function handlePinToggle() {
+  if (props.showUnpin) {
+    emit('unpin', props.post.id)
+    return
+  }
+  pinBusy.value = true
+  actionError.value = ''
+  try {
+    const createdPin = await postsStore.togglePin(session.currentUser.id, props.post.id)
+    emit('pinToggled', props.post, createdPin)
+  } catch (e) {
+    actionError.value = e instanceof Error ? e.message : 'Could not update pin.'
+  } finally {
+    pinBusy.value = false
+  }
 }
 
-function closeMenu() {
-  isMenuOpen.value = false
+function openEdit() {
+  feedback.value = ''
+  activeModal.value = 'edit'
 }
 
-function handleEditClick() {
-  isMenuOpen.value = false
-  startEdit()
+function openDelete() {
+  deleteError.value = ''
+  feedback.value = ''
+  activeModal.value = 'delete'
 }
 
-function handleDeleteClick() {
-  isMenuOpen.value = false
-  promptDelete()
+function openReport() {
+  feedback.value = ''
+  activeModal.value = 'report'
 }
 
-function startEdit() {
-  localTitle.value = currentTitle.value
-  localContent.value = currentContent.value
-  isEditing.value = true
-  isConfirmingDelete.value = false
+function handlePostSaved(updated: Post) {
+  emit('updated', updated)
 }
 
-function saveEdit() {
-  const t = localTitle.value.trim()
-  const c = localContent.value.trim()
-  if (!t || !c) return
-  currentTitle.value = t
-  currentContent.value = c
-  isEditing.value = false
+async function confirmDelete() {
+  deleteBusy.value = true
+  deleteError.value = ''
+  try {
+    await postsStore.deletePost(props.post.id)
+    activeModal.value = null
+    emit('deleted', props.post.id)
+  } catch (e) {
+    deleteError.value = e instanceof Error ? e.message : 'Could not delete post.'
+  } finally {
+    deleteBusy.value = false
+  }
 }
 
-function cancelEdit() {
-  isEditing.value = false
-}
-
-function promptDelete() {
-  isConfirmingDelete.value = true
-  isEditing.value = false
-}
-
-function cancelDelete() {
-  isConfirmingDelete.value = false
-}
-
-function confirmDelete() {
-  isDeleted.value = true
-  isConfirmingDelete.value = false
+function handleReportSubmitted(message: string) {
+  feedback.value = message
 }
 </script>
 
 <template>
-  <!-- Deleted post notice -->
-  <article v-if="isDeleted" class="feed-post-card post-deleted-card">
-    <div class="card-body">
-      <p class="muted post-deleted-text">
-        <svg
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <polyline points="3 6 5 6 21 6" />
-          <path
-            d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"
-          />
-        </svg>
-        Your post has been deleted.
-      </p>
-    </div>
-  </article>
-
-  <!-- Inline Editing Mode -->
-  <article v-else-if="isEditing" class="feed-post-card post-editing-card">
-    <div class="card-body stack">
-      <div class="row post-meta">
-        <span class="tag">{{ post.category }}</span>
-        <span class="muted font-semibold">Editing your post</span>
-      </div>
-
-      <label class="edit-field">
-        <span class="edit-label-text">Title</span>
-        <input
-          v-model="localTitle"
-          type="text"
-          class="edit-input"
-          maxlength="120"
-          placeholder="Title"
-        />
-      </label>
-
-      <label class="edit-field">
-        <span class="edit-label-text">Content</span>
-        <textarea
-          v-model="localContent"
-          rows="3"
-          class="edit-textarea"
-          placeholder="Content"
-        ></textarea>
-      </label>
-
-      <div class="row end edit-actions">
-        <button type="button" class="btn btn-sm btn-subtle" @click="cancelEdit">
-          Cancel
-        </button>
-        <button type="button" class="btn btn-sm btn-primary" @click="saveEdit">
-          Save changes
-        </button>
-      </div>
-    </div>
-  </article>
-
-  <!-- Standard Post Card -->
-  <article
-    v-else
-    class="feed-post-card"
-    :class="{ 'post-no-image': post.category === 'Question' }"
-  >
+  <article class="feed-post-card" :class="{ 'post-no-image': post.category === 'Question' }">
     <div v-if="post.category !== 'Question'" class="thumb ph">Image</div>
     <div class="card-body">
-      <div class="row post-meta">
-        <span class="tag">{{ post.category }}</span>
-        <span
-          v-if="post.category === 'Help'"
-          class="tag"
-          :class="{ fill: !post.isClosed }"
-        >
-          {{ post.isClosed ? 'Closed' : 'Open' }}
-        </span>
-        <span class="muted post-author">
-          Posted by
-          <RouterLink :to="{ name: 'profile', params: { id: post.userId } }">
-            {{ post.authorName }}
-          </RouterLink>
-        </span>
+      <div class="card-top-row">
+        <div class="row post-meta">
+          <span v-if="showPinnedBadge && pinned" class="tag pinned-badge">Pinned</span>
+          <span class="tag">{{ post.category }}</span>
+          <span v-if="post.category === 'Help'" class="tag" :class="{ fill: !post.isClosed }">
+            {{ post.isClosed ? 'Closed' : 'Open' }}
+          </span>
+          <span class="muted post-author">
+            Posted by
+            <RouterLink :to="{ name: 'profile', params: { id: post.userId } }">
+              {{ post.author.displayName }}
+            </RouterLink>
+            <span class="author-handle">@{{ post.author.username }}</span>
+            <template v-if="formattedDate"> · {{ formattedDate }}</template>
+          </span>
+        </div>
+
+        <ItemActionsMenu
+          :menu-id="showUnpin ? `pinned-post-${post.id}` : `post-${post.id}`"
+          :is-owner="isOwner"
+          :is-moderator="session.isModerator"
+          :show-pin-option="!hidePin"
+          :is-pinned="pinned"
+          :pin-busy="pinBusy"
+          :label="`Options for ${post.title}`"
+          @toggle-pin="handlePinToggle"
+          @edit="openEdit"
+          @delete="openDelete"
+          @report="openReport"
+        />
       </div>
 
       <h3 class="post-title" :class="{ 'question-title': post.category === 'Question' }">
         <RouterLink :to="{ name: 'post-detail', params: { id: post.id } }">
-          {{ currentTitle }}
+          {{ post.title }}
         </RouterLink>
       </h3>
 
-      <p class="muted clamp post-preview">{{ currentContent }}</p>
+      <p class="muted clamp post-preview">{{ post.content }}</p>
 
-      <div class="post-footer">
+      <!-- Reddit-style action bar: Comments pill + Share pill only -->
+      <div class="post-action-bar">
         <RouterLink
           :to="{ name: 'post-detail', params: { id: post.id } }"
-          class="post-action-btn"
-          aria-label="View comments"
+          class="action-pill"
+          :aria-label="`View ${commentCount} ${commentCount === 1 ? 'comment' : 'comments'}`"
         >
           <svg
             width="16"
@@ -216,116 +170,43 @@ function confirmDelete() {
             stroke-linejoin="round"
             aria-hidden="true"
           >
-            <path
-              d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
-            />
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
           </svg>
-          <span>{{ commentCount }} {{ commentCount === 1 ? 'comment' : 'comments' }}</span>
+          <span>{{ commentCount }}</span>
         </RouterLink>
 
-        <!-- Option to edit and delete for one's own post -->
-        <template v-if="isOwner">
-          <span class="footer-divider" aria-hidden="true">·</span>
-
-          <!-- Delete confirmation box -->
-          <div v-if="isConfirmingDelete" class="delete-confirm-box">
-            <span class="delete-prompt-text">Delete post?</span>
-            <button
-              type="button"
-              class="btn btn-sm btn-danger"
-              @click.stop="confirmDelete"
-            >
-              Yes, delete
-            </button>
-            <button
-              type="button"
-              class="btn btn-sm btn-subtle"
-              @click.stop="cancelDelete"
-            >
-              Cancel
-            </button>
-          </div>
-
-          <!-- Three vertical dots menu button -->
-          <div v-else class="owner-menu-container">
-            <button
-              type="button"
-              class="btn-three-dots"
-              aria-label="Post options"
-              :aria-expanded="isMenuOpen"
-              title="More options"
-              @click.stop="toggleMenu"
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="5" r="2.2" />
-                <circle cx="12" cy="12" r="2.2" />
-                <circle cx="12" cy="19" r="2.2" />
-              </svg>
-            </button>
-
-            <!-- Expanded translucent dropdown -->
-            <div v-if="isMenuOpen" class="owner-dropdown-menu" role="menu">
-              <button
-                type="button"
-                class="owner-menu-item btn-menu-edit"
-                role="menuitem"
-                @click.stop="handleEditClick"
-              >
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"
-                  />
-                  <path
-                    d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"
-                  />
-                </svg>
-                <span>Edit</span>
-              </button>
-
-              <button
-                type="button"
-                class="owner-menu-item btn-menu-delete"
-                role="menuitem"
-                @click.stop="handleDeleteClick"
-              >
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <polyline points="3 6 5 6 21 6" />
-                  <path
-                    d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"
-                  />
-                </svg>
-                <span>Delete</span>
-              </button>
-            </div>
-          </div>
-        </template>
+        <SharePostButton :post-id="post.id" />
       </div>
+
+      <p v-if="feedback" class="inline-success-msg" role="status">{{ feedback }}</p>
+      <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
     </div>
+
+    <!-- Dialogs owned locally by this PostCard -->
+    <EditPostModal
+      :open="activeModal === 'edit'"
+      :post="post"
+      @close="activeModal = null"
+      @saved="handlePostSaved"
+    />
+
+    <ConfirmDeleteModal
+      :open="activeModal === 'delete'"
+      title="Delete post"
+      message="Are you sure you want to delete this post? Its comments will also be removed."
+      :deleting="deleteBusy"
+      :error="deleteError"
+      @close="activeModal = null"
+      @confirm="confirmDelete"
+    />
+
+    <ReportModal
+      :open="activeModal === 'report'"
+      target-label="post"
+      :post-id="post.id"
+      :comment-id="null"
+      @close="activeModal = null"
+      @submitted="handleReportSubmitted"
+    />
   </article>
 </template>

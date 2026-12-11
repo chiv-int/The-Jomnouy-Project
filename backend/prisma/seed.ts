@@ -13,7 +13,7 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-// Read db.json from the frontend folder
+// Read db.json from the frontend folder (left untouched as the seed source).
 const dbJsonPath = resolve(__dirname, '../../jomnouy/db.json');
 const dbData = JSON.parse(readFileSync(dbJsonPath, 'utf-8'));
 
@@ -30,25 +30,28 @@ async function main() {
       'TRUNCATE TABLE "Pin", "Report", "Comment", "Post", "User" RESTART IDENTITY CASCADE;',
     );
 
-    // 1. Seed Users
+    // 1. Seed Users (username is unique lowercase; displayName is shown in the UI).
     for (const user of dbData.users) {
+      const displayName = String(user.name);
+      const username = displayName.toLowerCase().replace(/[^a-z0-9_]/g, '_');
+
       await tx.user.create({
         data: {
           id: user.id,
-          name: user.name,
-          role: user.name === 'Moderator' ? Role.moderator : Role.member,
+          username,
+          displayName,
+          role: displayName === 'Moderator' ? Role.moderator : Role.member,
         },
       });
     }
     console.log(`Seeded ${dbData.users.length} users`);
 
-    // 2. Seed Posts
+    // 2. Seed Posts (no stored authorName; author comes from the User relation).
     for (const post of dbData.posts) {
       await tx.post.create({
         data: {
           id: post.id,
           userId: post.userId,
-          authorName: post.authorName,
           title: post.title,
           content: post.content,
           category: post.category as Category,
@@ -59,14 +62,14 @@ async function main() {
     }
     console.log(`Seeded ${dbData.posts.length} posts`);
 
-    // 3. Seed Comments
+    // 3. Seed Comments (top-level comments start with parentId = null).
     for (const comment of dbData.comments) {
       await tx.comment.create({
         data: {
           id: comment.id,
           postId: comment.postId,
           userId: comment.userId,
-          authorName: comment.authorName,
+          parentId: null,
           content: comment.content,
         },
       });
@@ -102,7 +105,7 @@ async function main() {
     console.log(`Seeded ${dbData.pins.length} pins`);
 
     // 6. Reset PostgreSQL ID sequences to the maximum ID in each table
-    // This prevents collision when new records are inserted via API
+    // so newly inserted rows never collide with seeded IDs.
     const tables = ['User', 'Post', 'Comment', 'Report', 'Pin'];
     for (const table of tables) {
       await tx.$executeRawUnsafe(

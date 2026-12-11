@@ -416,3 +416,93 @@ interface ApiErrorResponse {
 - **404 Not Found (`NotFoundException`):** returns `statusCode: 404`, `error: "Not Found"`, and `message: string`.
 
 **Contract Mismatch Report:** None. 100% compliant with `jomnouy/docs/api-contract.md`.
+
+
+---
+
+## 4. Stage 1 Tests: Usernames, Author Relation & Comment Replies
+
+**Date:** December 11, 2026  
+**Migration:** `20261211020000_usernames_and_replies`  
+**Test Client:** `curl.exe` on Windows PowerShell against live NestJS + PostgreSQL container.
+
+### Summary Results Table
+
+| # | Test Case / Description | HTTP Request | Expected Status | Actual Status | Result |
+|---|---|---|---|---|---|
+| 17 | User search by username (`q=dar`) | `GET /users?q=dar` | `200 OK` | `200 OK` | **PASS** |
+| 18 | User search by displayName (`q=Soph`) | `GET /users?q=Soph` | `200 OK` | `200 OK` | **PASS** |
+| 19 | Post returns nested `author` object (no `authorName`) | `GET /posts/1` | `200 OK` | `200 OK` | **PASS** |
+| 20 | Create post without `authorName` (author from `userId`) | `POST /posts` | `201 Created` | `201 Created` | **PASS** |
+| 21 | Create post with missing `userId` | `POST /posts` (`userId: 999`) | `404 Not Found` | `404 Not Found` | **PASS** |
+| 22 | Reply creation on existing comment (`parentId: 2`, `postId: 3`) | `POST /comments` | `201 Created` | `201 Created` | **PASS** |
+| 23 | Reply to a comment on another post (`parentId: 2`, `postId: 1`) | `POST /comments` | `400 Bad Request` | `400 Bad Request` | **PASS** |
+| 24 | Reply to a missing parent (`parentId: 99999`) | `POST /comments` | `404 Not Found` | `404 Not Found` | **PASS** |
+| 25 | Delete parent comment cascades to its replies | `DELETE /comments/2` then `GET /comments/5` | `204` then `404` | `204` then `404` | **PASS** |
+
+### Actual Responses Recorded
+
+#### Test 17: User search by username (`GET /users?q=dar`)
+- **Status:** `HTTP/1.1 200 OK`
+- **Body:**
+  ```json
+  [{"id":1,"username":"dara","displayName":"Dara"}]
+  ```
+
+#### Test 18: User search by displayName (`GET /users?q=Soph`)
+- **Status:** `HTTP/1.1 200 OK`
+- **Body:**
+  ```json
+  [{"id":2,"username":"sophea","displayName":"Sophea"}]
+  ```
+
+#### Test 20: `POST /posts` without `authorName`
+- **Request:**
+  ```powershell
+  '{"title":"Bookshelf for sale","content":"Light wood, 4 shelves, pickup on campus.","category":"Sell","userId":1}' | curl.exe -s -i -X POST http://localhost:3000/posts -H "Content-Type: application/json" --data-binary "@-"
+  ```
+- **Status:** `HTTP/1.1 201 Created`
+- **Body:**
+  ```json
+  {"id":13,"userId":1,"title":"Bookshelf for sale","content":"Light wood, 4 shelves, pickup on campus.","category":"Sell","isClosed":false,"createdAt":"2026-12-11T01:59:58.958Z","author":{"id":1,"username":"dara","displayName":"Dara"}}
+  ```
+
+#### Test 22: Reply creation (`POST /comments`)
+- **Request:**
+  ```powershell
+  '{"postId":3,"userId":1,"parentId":2,"content":"Sounds good, see you Saturday!"}' | curl.exe -s -i -X POST http://localhost:3000/comments -H "Content-Type: application/json" --data-binary "@-"
+  ```
+- **Status:** `HTTP/1.1 201 Created`
+- **Body:**
+  ```json
+  {"id":5,"postId":3,"userId":1,"parentId":2,"content":"Sounds good, see you Saturday!","author":{"id":1,"username":"dara","displayName":"Dara"}}
+  ```
+
+#### Test 23: Reply to a comment on another post (`POST /comments`)
+- **Request:**
+  ```powershell
+  '{"postId":1,"userId":1,"parentId":2,"content":"Wrong post reply"}' | curl.exe -s -i -X POST http://localhost:3000/comments -H "Content-Type: application/json" --data-binary "@-"
+  ```
+- **Status:** `HTTP/1.1 400 Bad Request`
+- **Body:**
+  ```json
+  {"statusCode":400,"error":"Bad Request","message":"Parent comment 2 belongs to a different post"}
+  ```
+
+#### Test 24: Reply to a missing parent (`POST /comments`)
+- **Request:**
+  ```powershell
+  '{"postId":3,"userId":1,"parentId":99999,"content":"Missing parent"}' | curl.exe -s -i -X POST http://localhost:3000/comments -H "Content-Type: application/json" --data-binary "@-"
+  ```
+- **Status:** `HTTP/1.1 404 Not Found`
+- **Body:**
+  ```json
+  {"statusCode":404,"error":"Not Found","message":"Parent comment 99999 not found"}
+  ```
+
+#### Test 25: Deleting a parent removes its replies (cascade)
+- **Step A (`DELETE /comments/2`):** `HTTP/1.1 204 No Content` *(empty body)*
+- **Step B (`GET /comments/5`):** `HTTP/1.1 404 Not Found`
+  ```json
+  {"statusCode":404,"error":"Not Found","message":"Comment 5 not found"}
+  ```

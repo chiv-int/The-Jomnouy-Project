@@ -1,15 +1,20 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { postsApi } from '@/api/posts'
 import type { PostFilters } from '@/api/posts'
 import { commentsApi } from '@/api/comments'
-import type { NewPost, Post, PostComment, User } from '@/types'
+import { pinsApi } from '@/api/pins'
+import { reportsApi } from '@/api/reports'
+import { usersApi } from '@/api/users'
+import type { NewPost, NewReport, Pin, Post, PostComment, UpdatePost, User } from '@/types'
 
 // Data that comes from the server and is shared between pages lives here.
 export const usePostsStore = defineStore('posts', () => {
   const posts = ref<Post[]>([])
+  const matchingUsers = ref<User[]>([])
   const currentPost = ref<Post | null>(null)
   const comments = ref<PostComment[]>([])
+  const myPins = ref<Pin[]>([])
   const loading = ref(false)
   const error = ref<string | null>(null)
 
@@ -26,8 +31,36 @@ export const usePostsStore = defineStore('posts', () => {
     }
   }
 
-  // Tracks the newest loadPosts request so older out-of-order responses are discarded.
+  // Tracks the newest request so older out-of-order responses are discarded.
   let latestPostsRequestId = 0
+  let latestDetailRequestId = 0
+  let latestPeopleRequestId = 0
+  let latestPinsRequestId = 0
+
+  // Home board order: current user's pinned posts first (most recently pinned first by Pin.id),
+  // followed by the rest in their normal order. Each post appears once and filters still apply.
+  const orderedPosts = computed<Post[]>(() => {
+    if (myPins.value.length === 0) return posts.value
+
+    const pinIdByPostId = new Map<number, number>()
+    for (const pin of myPins.value) {
+      pinIdByPostId.set(pin.postId, pin.id)
+    }
+
+    const pinned: Post[] = []
+    const unpinned: Post[] = []
+
+    for (const post of posts.value) {
+      if (pinIdByPostId.has(post.id)) {
+        pinned.push(post)
+      } else {
+        unpinned.push(post)
+      }
+    }
+
+    pinned.sort((a, b) => (pinIdByPostId.get(b.id) ?? 0) - (pinIdByPostId.get(a.id) ?? 0))
+    return [...pinned, ...unpinned]
+  })
 
   function loadPosts(filters: PostFilters = {}) {
     const requestId = ++latestPostsRequestId
@@ -39,7 +72,28 @@ export const usePostsStore = defineStore('posts', () => {
     })
   }
 
+  // Searches users when the header search bar has text (shows up to 5 people).
+  async function searchPeople(q: string) {
+    const trimmed = q.trim()
+    const requestId = ++latestPeopleRequestId
+    if (!trimmed) {
+      matchingUsers.value = []
+      return
+    }
+    try {
+      const results = await usersApi.search(trimmed)
+      if (requestId === latestPeopleRequestId) {
+        matchingUsers.value = results.slice(0, 5)
+      }
+    } catch {
+      if (requestId === latestPeopleRequestId) {
+        matchingUsers.value = []
+      }
+    }
+  }
+
   function loadPost(id: number) {
+    const requestId = ++latestDetailRequestId
     return run(async () => {
       currentPost.value = null
       comments.value = []
@@ -47,9 +101,46 @@ export const usePostsStore = defineStore('posts', () => {
         postsApi.get(id),
         commentsApi.listForPost(id),
       ])
-      currentPost.value = post
-      comments.value = postComments
+      if (requestId === latestDetailRequestId) {
+        currentPost.value = post
+        comments.value = postComments
+      }
     })
+  }
+
+  async function loadMyPins(userId: number) {
+    const requestId = ++latestPinsRequestId
+    myPins.value = []
+    try {
+      const loaded = await pinsApi.listForUser(userId)
+      if (requestId === latestPinsRequestId) {
+        myPins.value = loaded
+      }
+    } catch {
+      if (requestId === latestPinsRequestId) {
+        myPins.value = []
+      }
+    }
+  }
+
+  function isPinned(postId: number): boolean {
+    return myPins.value.some((pin) => pin.postId === postId)
+  }
+
+  async function togglePin(userId: number, postId: number): Promise<Pin | null> {
+    const existing = myPins.value.find((pin) => pin.postId === postId && pin.userId === userId)
+    if (existing) {
+      await pinsApi.remove(existing.id)
+      myPins.value = myPins.value.filter((pin) => pin.id !== existing.id)
+      return null
+    }
+    const created = await pinsApi.create(userId, postId)
+    myPins.value = [...myPins.value, created]
+    return created
+  }
+
+  function removePinLocal(postId: number) {
+    myPins.value = myPins.value.filter((pin) => pin.postId !== postId)
   }
 
   async function getCommentCount(postId: number): Promise<number> {
@@ -58,21 +149,87 @@ export const usePostsStore = defineStore('posts', () => {
   }
 
   // Errors are not caught here: the form shows them next to the Publish button.
-  async function addPost(data: NewPost, user: User) {
-    const created = await postsApi.create(data, user)
+  async function addPost(data: NewPost, userId: number) {
+    const created = await postsApi.create(data, userId)
     posts.value.unshift(created)
     return created
   }
 
+  async function updatePost(id: number, data: UpdatePost) {
+    const updated = await postsApi.update(id, data)
+    const idx = posts.value.findIndex((p) => p.id === id)
+    if (idx !== -1) posts.value[idx] = updated
+    if (currentPost.value?.id === id) currentPost.value = updated
+    return updated
+  }
+
+  async function deletePost(id: number) {
+    await postsApi.remove(id)
+    posts.value = posts.value.filter((p) => p.id !== id)
+    myPins.value = myPins.value.filter((pin) => pin.postId !== id)
+    if (currentPost.value?.id === id) currentPost.value = null
+  }
+
+  async function addComment(
+    postId: number,
+    content: string,
+    userId: number,
+    parentId?: number | null,
+  ) {
+    const created = await commentsApi.create({
+      postId,
+      userId,
+      parentId: parentId ?? null,
+      content,
+    })
+    comments.value.push(created)
+    return created
+  }
+
+  async function updateComment(commentId: number, content: string) {
+    const updated = await commentsApi.update(commentId, { content })
+    const idx = comments.value.findIndex((c) => c.id === commentId)
+    if (idx !== -1) comments.value[idx] = updated
+    return updated
+  }
+
+  async function deleteComment(commentId: number) {
+    await commentsApi.remove(commentId)
+    // Re-fetch from the server so PostgreSQL's ON DELETE CASCADE is the single source of truth.
+    if (currentPost.value) {
+      comments.value = await commentsApi.listForPost(currentPost.value.id)
+    } else {
+      comments.value = comments.value.filter((c) => c.id !== commentId)
+    }
+  }
+
+  async function submitReport(data: NewReport) {
+    return reportsApi.create(data)
+  }
+
   return {
     posts,
+    orderedPosts,
+    matchingUsers,
     currentPost,
     comments,
+    myPins,
     loading,
     error,
     loadPosts,
+    searchPeople,
     loadPost,
+    loadMyPins,
+    isPinned,
+    togglePin,
+    removePinLocal,
     getCommentCount,
     addPost,
+    updatePost,
+    deletePost,
+    addComment,
+    updateComment,
+    deleteComment,
+    submitReport,
   }
 })

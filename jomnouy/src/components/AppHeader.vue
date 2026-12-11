@@ -3,7 +3,10 @@ import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useSessionStore } from '@/stores/session'
-import type { Role } from '@/types'
+
+defineProps<{
+  hideMenuBtn?: boolean
+}>()
 
 const emit = defineEmits<{
   toggleMenu: []
@@ -12,7 +15,7 @@ const emit = defineEmits<{
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
-const { currentUser, role } = storeToRefs(session)
+const { users, currentUser, isModerator } = storeToRefs(session)
 
 // Local state: only the header cares about what is typed in the search box.
 const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
@@ -24,17 +27,14 @@ watch(
   },
 )
 
-// If the role is switched to member while on a moderator page, leave that page.
-watch(
-  role,
-  (newRole) => {
-    if (newRole !== 'moderator' && route.meta.moderatorOnly) void router.push({ name: 'home' })
-  },
-)
+// If switching to a non-moderator user while on a moderator page, leave that page.
+watch(isModerator, (allowed) => {
+  if (!allowed && route.meta.moderatorOnly) void router.push({ name: 'home' })
+})
 
-function onRoleChange(event: Event) {
+function onUserChange(event: Event) {
   const select = event.target as HTMLSelectElement
-  session.setRole(select.value as Role)
+  session.setCurrentUser(Number(select.value))
 }
 
 function submitSearch() {
@@ -47,6 +47,7 @@ function submitSearch() {
   <header class="nav">
     <div class="nav-left">
       <button
+        v-if="!hideMenuBtn"
         type="button"
         class="hamburger-btn"
         aria-label="Open navigation menu"
@@ -72,8 +73,8 @@ function submitSearch() {
       <RouterLink :to="{ name: 'home' }" class="brand">
         <svg
           class="brand-icon"
-          width="28"
-          height="28"
+          width="26"
+          height="26"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
@@ -92,7 +93,7 @@ function submitSearch() {
 
     <div class="nav-center">
       <form class="search" role="search" @submit.prevent="submitSearch">
-        <label class="sr-only" for="search">Search posts</label>
+        <label class="sr-only" for="search">Search posts and people</label>
         <div class="search-wrap">
           <svg
             class="search-icon"
@@ -113,7 +114,7 @@ function submitSearch() {
             id="search"
             v-model="search"
             type="search"
-            placeholder="Search posts by keyword"
+            placeholder="Search posts or people"
           />
         </div>
       </form>
@@ -124,28 +125,34 @@ function submitSearch() {
         + New post
       </RouterLink>
 
-      <div class="role-selector">
-        <label for="role-select" class="role-label">View as</label>
-        <select
-          id="role-select"
-          :value="role"
-          class="role-select"
-          aria-label="Switch user role"
-          @change="onRoleChange"
-        >
-          <option value="member">Member</option>
-          <option value="moderator">Moderator</option>
-        </select>
-      </div>
-
       <RouterLink
-        :to="{ name: 'profile', params: { id: currentUser.id } }"
+        to="/profile"
         class="avatar"
         aria-label="My profile"
-        :title="currentUser.name"
+        :title="`My profile: ${currentUser.displayName} (@${currentUser.username})`"
       >
-        {{ currentUser.name.charAt(0) }}
+        {{ currentUser.displayName.charAt(0) }}
       </RouterLink>
+
+      <div
+        class="demo-user-control"
+        title="For testing only. Real login comes later."
+      >
+        <span class="demo-badge" aria-hidden="true">DEMO</span>
+        <label for="demo-user-select" class="demo-user-label">Demo user</label>
+        <select
+          id="demo-user-select"
+          :value="currentUser.id"
+          class="demo-user-select"
+          aria-label="Demo user"
+          title="For testing only. Real login comes later."
+          @change="onUserChange"
+        >
+          <option v-for="user in users" :key="user.id" :value="user.id">
+            {{ user.displayName }} (@{{ user.username }})
+          </option>
+        </select>
+      </div>
     </div>
   </header>
 </template>

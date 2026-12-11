@@ -1,96 +1,119 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateCommentDto } from './dto/create-comment.dto.js';
 import { UpdateCommentDto } from './dto/update-comment.dto.js';
 import { ListCommentsQuery } from './dto/list-comments.query.js';
+import { Prisma } from '../generated/prisma/client.js';
+
+const COMMENT_INCLUDE = {
+  user: {
+    select: {
+      id: true,
+      username: true,
+      displayName: true,
+    },
+  },
+} as const;
+
+type CommentWithUser = Prisma.CommentGetPayload<{ include: typeof COMMENT_INCLUDE }>;
+
+// Maps Prisma's `user` relation into the API's `author` object.
+function formatComment({ user, ...comment }: CommentWithUser) {
+  return {
+    ...comment,
+    author: user,
+  };
+}
 
 @Injectable()
 export class CommentsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async findAll(query: ListCommentsQuery) {
-    return this.prisma.comment.findMany({
+    const comments = await this.prisma.comment.findMany({
       where: query.postId ? { postId: query.postId } : {},
-      select: {
-        id: true,
-        postId: true,
-        userId: true,
-        authorName: true,
-        content: true,
-      },
+      include: COMMENT_INCLUDE,
       orderBy: { id: 'asc' },
     });
+
+    return comments.map(formatComment);
   }
 
   async findOne(id: number) {
     const comment = await this.prisma.comment.findUnique({
       where: { id },
-      select: {
-        id: true,
-        postId: true,
-        userId: true,
-        authorName: true,
-        content: true,
-      },
+      include: COMMENT_INCLUDE,
     });
 
     if (!comment) {
       throw new NotFoundException(`Comment ${id} not found`);
     }
 
-    return comment;
+    return formatComment(comment);
   }
 
   async create(dto: CreateCommentDto) {
-    // Validate that the referenced post exists
+    // Validate that the referenced post exists.
     const post = await this.prisma.post.findUnique({ where: { id: dto.postId } });
     if (!post) {
       throw new NotFoundException(`Post ${dto.postId} not found`);
     }
 
-    // Validate that the referenced user exists
+    // Validate that the referenced user exists.
     const user = await this.prisma.user.findUnique({ where: { id: dto.userId } });
     if (!user) {
       throw new NotFoundException(`User ${dto.userId} not found`);
     }
 
-    return this.prisma.comment.create({
+    // If replying to a parent comment, verify it exists (404) and belongs to the same post (400).
+    if (dto.parentId !== undefined && dto.parentId !== null) {
+      const parent = await this.prisma.comment.findUnique({
+        where: { id: dto.parentId },
+      });
+      if (!parent) {
+        throw new NotFoundException(`Parent comment ${dto.parentId} not found`);
+      }
+      if (parent.postId !== dto.postId) {
+        throw new BadRequestException(
+          `Parent comment ${dto.parentId} belongs to a different post`,
+        );
+      }
+    }
+
+    const created = await this.prisma.comment.create({
       data: {
         postId: dto.postId,
         userId: dto.userId,
-        authorName: dto.authorName,
+        parentId: dto.parentId ?? null,
         content: dto.content,
       },
-      select: {
-        id: true,
-        postId: true,
-        userId: true,
-        authorName: true,
-        content: true,
-      },
+      include: COMMENT_INCLUDE,
     });
+
+    return formatComment(created);
   }
 
   async update(id: number, dto: UpdateCommentDto) {
     await this.findOne(id);
 
-    return this.prisma.comment.update({
+    const updated = await this.prisma.comment.update({
       where: { id },
       data: {
         content: dto.content,
       },
-      select: {
-        id: true,
-        postId: true,
-        userId: true,
-        authorName: true,
-        content: true,
-      },
+      include: COMMENT_INCLUDE,
     });
+
+    return formatComment(updated);
   }
 
   async remove(id: number) {
     await this.findOne(id);
+    // Cascade delete in PostgreSQL removes all replies to this comment as well.
     await this.prisma.comment.delete({ where: { id } });
   }
 }

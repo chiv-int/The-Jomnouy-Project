@@ -83,7 +83,7 @@ const navItems = computed<NavItem[]>(() => {
 
 function isItemActive(item: NavItem): boolean {
   if (item.id === 'moderation') {
-    return route.name === 'moderation'
+    return String(route.name ?? '').startsWith('moderation')
   }
   if (route.name !== 'home') {
     return false

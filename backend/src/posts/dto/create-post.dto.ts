@@ -32,11 +32,6 @@ export class CreatePostDto {
   @Min(1)
   userId: number;
 
-  @IsString()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @IsNotEmpty()
-  authorName: string;
-
   @IsOptional()
   @IsBoolean()
   isClosed?: boolean;

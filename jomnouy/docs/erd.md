@@ -1,4 +1,4 @@
-# Jomnouy Entity-Relationship Diagram (Milestone M2)
+# Jomnouy Entity-Relationship Diagram
 
 This document describes the relational data model for the Jomnouy community board, covering the 5 core entities: **User**, **Post**, **Comment**, **Report**, and **Pin**.
 
@@ -12,6 +12,7 @@ erDiagram
     User ||--o{ Comment : "writes (1-N)"
     User ||--o{ Report : "submits (1-N)"
     Post ||--o{ Comment : "has (1-N)"
+    Comment |o--o{ Comment : "has replies (1-N, nullable)"
     Post |o--o{ Report : "targeted by (1-N, nullable)"
     Comment |o--o{ Report : "targeted by (1-N, nullable)"
     User ||--o{ Pin : "creates (1-N)"
@@ -19,13 +20,14 @@ erDiagram
 
     User {
         int id PK "Unique identifier"
-        string name "Display name"
+        string username UK "Unique lowercase handle (3-20 chars: a-z, 0-9, _)"
+        string displayName "Display name (not unique, 1-50 chars)"
+        string role "member | moderator"
     }
 
     Post {
         int id PK "Unique identifier"
         int userId FK "Author user ID"
-        string authorName "Author display name"
         string title "Title (3-100 characters)"
         string content "Body description"
         string category "Question | Help | Rent | Sell"
@@ -37,7 +39,7 @@ erDiagram
         int id PK "Unique identifier"
         int postId FK "Parent post ID"
         int userId FK "Author user ID"
-        string authorName "Author display name"
+        int parentId "FK, nullable - Parent comment ID for replies (CASCADE)"
         string content "Comment body"
     }
 
@@ -67,32 +69,44 @@ Each relationship in the database is defined with its cardinality and a clear on
 1. **User to Post (1-N):** One user can publish many posts, but each post belongs to exactly one author user.
 2. **User to Comment (1-N):** One user can write many comments, but each comment is written by exactly one author user.
 3. **Post to Comment (1-N):** One post can have many comments, but each comment belongs to exactly one parent post.
-4. **User to Report (1-N):** One user can file many moderation reports, but each report is submitted by exactly one reporter user.
-5. **Post to Report (1-N, nullable):** One post can be targeted by multiple reports, while each post report points to at most one post (`postId` is nullable when a comment is reported).
-6. **Comment to Report (1-N, nullable):** One comment can be targeted by multiple reports, while each comment report points to at most one comment (`commentId` is nullable when a post is reported).
-7. **User to Post via Pin (N-N):** One user can pin many favorite posts to their profile, and one post can be pinned by many different users.
+4. **Comment to Comment via `parentId` (1-N, nullable self-relation):** One comment can have many replies, while each reply belongs to at most one parent comment (`parentId` is `NULL` for top-level comments; deleting a parent cascades and deletes its replies).
+5. **User to Report (1-N):** One user can file many moderation reports, but each report is submitted by exactly one reporter user.
+6. **Post to Report (1-N, nullable):** One post can be targeted by multiple reports, while each post report points to at most one post (`postId` is nullable when a comment is reported).
+7. **Comment to Report (1-N, nullable):** One comment can be targeted by multiple reports, while each comment report points to at most one comment (`commentId` is nullable when a post is reported).
+8. **User to Post via Pin (N-N):** One user can pin many favorite posts to their profile, and one post can be pinned by many different users.
 
 ---
 
-## 3. Join Table: `Pin`
+## 3. Unique `username` vs Non-Unique `displayName` & Normalized Authors
 
-The entity **`Pin`** is the **join table** (also called a junction table or bridge table) that resolves the **N-N (Many-to-Many)** relationship between `User` and `Post`.
-
-### Why a join table is used:
-- In relational databases (PostgreSQL/Prisma), a direct N-N relationship cannot store foreign key lists inside a single column without violating First Normal Form (1NF).
-- `Pin` breaks the N-N relationship into two clean 1-N relationships:
-  - `User` has many `Pins` (1-N)
-  - `Post` has many `Pins` (1-N)
-- A composite unique constraint on `(userId, postId)` guarantees that a user cannot pin the exact same post more than once.
-- When a post or a user is deleted, their associated pin records can be cascaded and deleted automatically.
+- `User.username` has a **UNIQUE** index (`User_username_key`) and is stored lowercase (3–20 characters: letters, digits, and underscore), so every member has one unambiguous handle.
+- `User.displayName` is **not unique** so multiple community members can share the same display name.
+- Neither `Post` nor `Comment` stores a redundant `authorName` column; instead, the backend joins the `User` relation via `userId` and returns `author: { id, username, displayName }`.
 
 ---
 
-## 4. Nullable Foreign Keys in `Report`
+## 4. Self-Relation on `Comment` (`parentId`)
+
+- `Comment.parentId` is a nullable integer foreign key referencing `Comment(id)` with `ON DELETE CASCADE`.
+- Top-level comments have `parentId = NULL`. Replies point to the parent comment's `id` on the **same post** (enforced by `CommentsService`).
+- When a parent comment is deleted, PostgreSQL automatically cascades the deletion to all of its replies.
+
+---
+
+## 5. Join Table: `Pin`
+
+The entity **`Pin`** is the **join table** (junction table) that resolves the **N-N (Many-to-Many)** relationship between `User` and `Post`.
+
+- `Pin` breaks the N-N relationship into two clean 1-N relationships (`User` has many `Pins`, `Post` has many `Pins`).
+- A composite unique constraint on `(userId, postId)` guarantees that a user cannot pin the same post more than once.
+- When a post or a user is deleted, its pin records cascade and are deleted automatically.
+
+---
+
+## 6. Nullable Foreign Keys in `Report`
 
 A report can flag either an offensive post OR an offensive comment:
 - `postId` is an integer foreign key referencing `Post(id)` that is `NULL` when reporting a comment.
 - `commentId` is an integer foreign key referencing `Comment(id)` that is `NULL` when reporting a post.
 
-Using two nullable foreign keys preserves real relational database integrity (enabling PostgreSQL foreign key constraints and `ON DELETE CASCADE / SET NULL`) while avoiding unstructured polymorphic string IDs (`targetType` / `targetId`).
-
+Using two nullable foreign keys preserves real relational database integrity (`ON DELETE CASCADE`) while avoiding unstructured polymorphic columns (`targetType` / `targetId`).

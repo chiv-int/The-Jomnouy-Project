@@ -26,45 +26,51 @@ enum ReportStatus {
 }
 
 model User {
-  id       Int       @id @default(autoincrement())
-  name     String    @db.VarChar(50)
-  role     Role      @default(member)
-  posts    Post[]
-  comments Comment[]
-  reports  Report[]
-  pins     Pin[]
+  id          Int       @id @default(autoincrement())
+  // Unique handle, stored lowercase (3-20 chars: letters, digits, underscore).
+  username    String    @unique @db.VarChar(20)
+  // Shown in the UI; multiple users may share the same displayName.
+  displayName String    @db.VarChar(50)
+  role        Role      @default(member)
+  posts       Post[]
+  comments    Comment[]
+  reports     Report[]
+  pins        Pin[]
 }
 
 model Post {
-  id         Int       @id @default(autoincrement())
-  userId     Int
-  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  authorName String    @db.VarChar(50)
-  title      String    @db.VarChar(100)
-  content    String    @db.Text
-  category   Category
-  isClosed   Boolean   @default(false)
-  createdAt  DateTime  @default(now())
-  comments   Comment[]
-  reports    Report[]
-  pins       Pin[]
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String    @db.VarChar(100)
+  content   String    @db.Text
+  category  Category
+  isClosed  Boolean   @default(false)
+  createdAt DateTime  @default(now())
+  comments  Comment[]
+  reports   Report[]
+  pins      Pin[]
 
   @@index([userId])
   @@index([category])
 }
 
 model Comment {
-  id         Int      @id @default(autoincrement())
-  postId     Int
-  post       Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
-  userId     Int
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  authorName String   @db.VarChar(50)
-  content    String   @db.Text
-  reports    Report[]
+  id        Int       @id @default(autoincrement())
+  postId    Int
+  post      Post      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  userId    Int
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Nullable self-relation for threaded replies; deleting a comment deletes its replies.
+  parentId  Int?
+  parent    Comment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies   Comment[] @relation("CommentReplies")
+  content   String    @db.Text
+  reports   Report[]
 
   @@index([postId])
   @@index([userId])
+  @@index([parentId])
 }
 
 model Report {

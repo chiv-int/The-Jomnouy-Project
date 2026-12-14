@@ -3,6 +3,7 @@ import { useSessionStore } from '@/stores/session'
 
 declare module 'vue-router' {
   interface RouteMeta {
+    requiresAuth?: boolean
     moderatorOnly?: boolean
     hideShell?: boolean
     hideMainSidebar?: boolean
@@ -33,12 +34,18 @@ const router = createRouter({
       meta: { hideShell: true },
     },
     // "/posts/new" must come before "/posts/:id" so "new" is not read as an id.
-    { path: '/posts/new', name: 'post-new', component: () => import('@/views/CreatePostView.vue') },
+    {
+      path: '/posts/new',
+      name: 'post-new',
+      component: () => import('@/views/CreatePostView.vue'),
+      meta: { requiresAuth: true },
+    },
     // Edit an existing post using the same form component.
     {
       path: '/posts/:id(\\d+)/edit',
       name: 'post-edit',
       component: () => import('@/views/CreatePostView.vue'),
+      meta: { requiresAuth: true },
     },
     // The detail page: ":id" is the route parameter, e.g. /posts/3 (digits only).
     {
@@ -52,35 +59,46 @@ const router = createRouter({
       name: 'profile',
       component: () => import('@/views/ProfileView.vue'),
     },
-    // "/profile" is a shortcut to my own profile.
+    // "/profile" is a shortcut to my own profile (requires login).
     {
       path: '/profile',
-      redirect: () => ({ name: 'profile', params: { id: useSessionStore().currentUser.id } }),
+      redirect: () => {
+        const user = useSessionStore().currentUser
+        if (!user) return { name: 'login', query: { redirect: '/profile' } }
+        return { name: 'profile', params: { id: user.id } }
+      },
     },
-    // Moderator-only pages: protected by the beforeEach guard below.
+    // Account settings page (read-only summary, behind the login guard).
+    {
+      path: '/settings',
+      name: 'settings',
+      component: () => import('@/views/SettingsView.vue'),
+      meta: { requiresAuth: true },
+    },
+    // Moderator-only pages: protected by the beforeEach guard below (and RolesGuard on the API).
     {
       path: '/moderation',
       name: 'moderation',
       component: () => import('@/views/ModerationView.vue'),
-      meta: { moderatorOnly: true, hideMainSidebar: true },
+      meta: { requiresAuth: true, moderatorOnly: true, hideMainSidebar: true },
     },
     {
       path: '/moderation/banned-users',
       name: 'moderation-banned',
       component: () => import('@/views/ModerationBannedUsersView.vue'),
-      meta: { moderatorOnly: true, hideMainSidebar: true },
+      meta: { requiresAuth: true, moderatorOnly: true, hideMainSidebar: true },
     },
     {
       path: '/moderation/content',
       name: 'moderation-content',
       component: () => import('@/views/ModerationAllContentView.vue'),
-      meta: { moderatorOnly: true, hideMainSidebar: true },
+      meta: { requiresAuth: true, moderatorOnly: true, hideMainSidebar: true },
     },
     {
       path: '/moderation/announcements',
       name: 'moderation-announcements',
       component: () => import('@/views/ModerationAnnouncementsView.vue'),
-      meta: { moderatorOnly: true, hideMainSidebar: true },
+      meta: { requiresAuth: true, moderatorOnly: true, hideMainSidebar: true },
     },
     // The 404 page goes last: it matches every path that nothing above matched.
     {
@@ -92,10 +110,22 @@ const router = createRouter({
   scrollBehavior: () => ({ top: 0 }),
 })
 
-// Client-side UI guard only (real security is enforced by the backend in M3).
-// Members who open a moderator page are sent home with ?denied=1.
+// Client-side route guard for UX (real security is enforced by JwtAuthGuard & RolesGuard on the API).
 router.beforeEach((to) => {
-  if (to.meta.moderatorOnly && !useSessionStore().isModerator) {
+  const session = useSessionStore()
+
+  // Logged-in users do not need the login or signup pages.
+  if ((to.name === 'login' || to.name === 'signup') && session.isLoggedIn) {
+    return { name: 'home' }
+  }
+
+  // Protected pages send guests to /login and remember where they wanted to go.
+  if ((to.meta.requiresAuth || to.meta.moderatorOnly) && !session.isLoggedIn) {
+    return { name: 'login', query: { redirect: to.fullPath } }
+  }
+
+  // Members who open a moderator page are sent home with ?denied=1.
+  if (to.meta.moderatorOnly && !session.isModerator) {
     return { name: 'home', query: { denied: '1' } }
   }
 })

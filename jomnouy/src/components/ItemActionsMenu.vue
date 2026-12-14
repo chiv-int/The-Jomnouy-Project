@@ -1,7 +1,16 @@
 <script setup lang="ts">
-import { nextTick, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useOpenMenu } from '@/composables/useOpenMenu'
+
+type MenuAction = 'togglePin' | 'edit' | 'delete' | 'report'
+
+interface MenuItem {
+  action: MenuAction
+  label: string
+  tone?: 'edit' | 'delete'
+  disabled?: boolean
+}
 
 const props = defineProps<{
   menuId: string
@@ -19,6 +28,36 @@ const emit = defineEmits<{
   delete: []
   report: []
 }>()
+
+// Single source of truth for which items appear in the "..." menu.
+// Rules:
+// - Pin / Unpin: posts only, hidden when showPinOption is false (e.g. hide-pin on someone else's profile).
+// - Edit: owner only (never for anyone else, including moderators).
+// - Delete: owner or moderator.
+// - Report: anyone who is NOT the owner (including moderators and pinned posts on others' profiles).
+const menuItems = computed<MenuItem[]>(() => {
+  const items: MenuItem[] = []
+
+  if (props.showPinOption) {
+    items.push({
+      action: 'togglePin',
+      label: props.isPinned ? 'Unpin' : 'Pin to my board',
+      disabled: Boolean(props.pinBusy),
+    })
+  }
+
+  if (props.isOwner) {
+    items.push({ action: 'edit', label: 'Edit', tone: 'edit' })
+    items.push({ action: 'delete', label: 'Delete', tone: 'delete' })
+  } else {
+    items.push({ action: 'report', label: 'Report' })
+    if (props.isModerator) {
+      items.push({ action: 'delete', label: 'Delete', tone: 'delete' })
+    }
+  }
+
+  return items
+})
 
 const route = useRoute()
 const { isOpen, toggle, close } = useOpenMenu(() => props.menuId)
@@ -87,6 +126,7 @@ function removeListeners() {
 // Only attach global listeners while THIS menu is open; remove them when it closes.
 watch(isOpen, async (open) => {
   if (open) {
+    updateMenuPosition()
     addListeners()
     await nextTick()
     updateMenuPosition()
@@ -97,7 +137,7 @@ watch(isOpen, async (open) => {
 
 // Close if the user navigates to another route.
 watch(
-  () => route.fullPath,
+  () => route?.fullPath,
   () => {
     close()
   },
@@ -108,7 +148,7 @@ onUnmounted(() => {
   close()
 })
 
-function choose(action: 'togglePin' | 'edit' | 'delete' | 'report') {
+function choose(action: MenuAction) {
   close()
   // Return focus to the "..." button first so any opened modal restores focus here when it closes.
   triggerRef.value?.focus()
@@ -120,7 +160,8 @@ function choose(action: 'togglePin' | 'edit' | 'delete' | 'report') {
 </script>
 
 <template>
-  <div ref="rootRef" class="owner-menu-container">
+  <!-- Only render the trigger and menu when there is at least one item; never open an empty menu. -->
+  <div v-if="menuItems.length > 0" ref="rootRef" class="owner-menu-container">
     <button
       ref="triggerRef"
       type="button"
@@ -145,58 +186,21 @@ function choose(action: 'togglePin' | 'edit' | 'delete' | 'report') {
         :style="menuStyle"
         role="menu"
       >
-        <!-- Posts only: Pin / Unpin at the top of the menu (hidden on someone else's profile) -->
         <button
-          v-if="showPinOption"
+          v-for="item in menuItems"
+          :key="item.action"
           type="button"
           class="owner-menu-item"
+          :class="{
+            'btn-menu-edit': item.tone === 'edit',
+            'btn-menu-delete': item.tone === 'delete',
+          }"
           role="menuitem"
-          :disabled="pinBusy"
-          @click="choose('togglePin')"
+          :disabled="item.disabled"
+          @click="choose(item.action)"
         >
-          {{ isPinned ? 'Unpin' : 'Pin to my board' }}
+          {{ item.label }}
         </button>
-
-        <!-- Own content: Edit and Delete -->
-        <template v-if="isOwner">
-          <button
-            type="button"
-            class="owner-menu-item btn-menu-edit"
-            role="menuitem"
-            @click="choose('edit')"
-          >
-            Edit
-          </button>
-          <button
-            type="button"
-            class="owner-menu-item btn-menu-delete"
-            role="menuitem"
-            @click="choose('delete')"
-          >
-            Delete
-          </button>
-        </template>
-
-        <!-- Someone else's content: Report (plus Delete for moderators, never Edit) -->
-        <template v-else>
-          <button
-            type="button"
-            class="owner-menu-item"
-            role="menuitem"
-            @click="choose('report')"
-          >
-            Report
-          </button>
-          <button
-            v-if="isModerator"
-            type="button"
-            class="owner-menu-item btn-menu-delete"
-            role="menuitem"
-            @click="choose('delete')"
-          >
-            Delete
-          </button>
-        </template>
       </div>
     </Teleport>
   </div>

@@ -1,11 +1,13 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreatePinDto } from './dto/create-pin.dto.js';
 import { ListPinsQuery } from './dto/list-pins.query.js';
+import type { AuthUser } from '../auth/auth-user.js';
 
 @Injectable()
 export class PinsService {
@@ -23,11 +25,11 @@ export class PinsService {
     });
   }
 
-  async create(dto: CreatePinDto) {
-    // Verify user exists
-    const user = await this.prisma.user.findUnique({ where: { id: dto.userId } });
+  async create(dto: CreatePinDto, userId: number) {
+    // userId comes from the verified JWT, never from the client request body.
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) {
-      throw new NotFoundException(`User ${dto.userId} not found`);
+      throw new NotFoundException(`User ${userId} not found`);
     }
 
     // Verify post exists
@@ -40,7 +42,7 @@ export class PinsService {
     const existing = await this.prisma.pin.findUnique({
       where: {
         userId_postId: {
-          userId: dto.userId,
+          userId,
           postId: dto.postId,
         },
       },
@@ -48,13 +50,13 @@ export class PinsService {
 
     if (existing) {
       throw new BadRequestException(
-        `Post ${dto.postId} is already pinned by user ${dto.userId}`,
+        `Post ${dto.postId} is already pinned by user ${userId}`,
       );
     }
 
     return this.prisma.pin.create({
       data: {
-        userId: dto.userId,
+        userId,
         postId: dto.postId,
       },
       select: {
@@ -65,10 +67,14 @@ export class PinsService {
     });
   }
 
-  async remove(id: number) {
+  async remove(id: number, user: AuthUser) {
     const pin = await this.prisma.pin.findUnique({ where: { id } });
     if (!pin) {
       throw new NotFoundException(`Pin ${id} not found`);
+    }
+    // Only the user who created the pin may remove it.
+    if (pin.userId !== user.id) {
+      throw new ForbiddenException('You can only remove your own pins');
     }
 
     await this.prisma.pin.delete({ where: { id } });

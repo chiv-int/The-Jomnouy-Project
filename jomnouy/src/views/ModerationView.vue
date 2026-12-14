@@ -248,7 +248,10 @@ async function handleBanAuthor(report: Report) {
                   @click="selectedId = report.id"
                 >
                   <td>{{ report.postId !== null ? 'Post' : 'Comment' }}</td>
-                  <td>{{ report.reason }}</td>
+                  <td class="mod-reason-cell">
+                    <div>{{ report.reason }}</div>
+                    <p v-if="report.details" class="mod-report-details">{{ report.details }}</p>
+                  </td>
                   <td class="mod-preview-cell">{{ getTargetInfo(report).preview }}</td>
                   <td>
                     {{ getReporterInfo(report.reporterId).displayName }}
@@ -290,6 +293,9 @@ async function handleBanAuthor(report: Report) {
 
           <div class="mod-detail-meta">
             <p><strong>Reason:</strong> {{ selectedReport.reason }}</p>
+            <p v-if="selectedReport.details" class="mod-report-details-full">
+              {{ selectedReport.details }}
+            </p>
             <p>
               <strong>Reported by:</strong>
               {{ getReporterInfo(selectedReport.reporterId).displayName }}

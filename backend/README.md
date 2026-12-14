@@ -20,11 +20,12 @@ Copy `.env.example` to `.env` if not already present:
 cp .env.example .env
 ```
 
-Ensure `DATABASE_URL` matches your local database settings:
+Ensure `DATABASE_URL` and `JWT_SECRET` (at least 32 characters) are set in `.env`:
 ```ini
 PORT=3000
 WEB_ORIGIN=http://localhost:5173
 DATABASE_URL="postgresql://postgres:postgres@localhost:5432/jomnouy?schema=public"
+JWT_SECRET="replace-with-a-random-string-at-least-32-characters-long"
 ```
 
 ### 2. Start PostgreSQL Container
@@ -42,10 +43,14 @@ npm run db:migrate
 *(Prompts for migration name if running interactively, or applies pending migrations).*
 
 ### 4. Seed Initial Data
-Populate the database with the initial dataset from `jomnouy/db.json` and reset ID sequences:
+Populate the database with the initial dataset from `jomnouy/db.json` (with `argon2`-hashed demo passwords) and reset ID sequences:
 ```bash
 npm run db:seed
 ```
+Seeded demo logins:
+- Member: `dara@example.com` / `member123`
+- Member: `sophea@example.com` / `member123`
+- Moderator: `moderator@example.com` / `moderator123`
 
 ### 5. Start the Development Server
 Run the NestJS application with hot-reload:

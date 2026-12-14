@@ -20,7 +20,7 @@ const unpinError = ref('')
 
 // /users/2 gives id = 2. The same page shows my profile or someone else's.
 const id = computed(() => Number(route.params.id))
-const isMine = computed(() => id.value === currentUser.value.id)
+const isMine = computed(() => currentUser.value !== null && id.value === currentUser.value.id)
 
 function load() {
   unpinError.value = ''
@@ -28,9 +28,13 @@ function load() {
 }
 
 watch(
-  () => currentUser.value.id,
+  () => currentUser.value?.id ?? null,
   (userId) => {
-    void postsStore.loadMyPins(userId)
+    if (userId !== null) {
+      void postsStore.loadMyPins(userId)
+    } else {
+      postsStore.clearMyPins()
+    }
   },
   { immediate: true },
 )
@@ -122,6 +126,7 @@ watch(id, load, { immediate: true })
           :post="post"
           :show-unpin="isMine"
           :hide-pin="!isMine"
+          menu-id-prefix="pinned-post"
           @unpin="handleUnpin"
           @updated="store.applyPostUpdate"
           @deleted="store.applyPostDelete"

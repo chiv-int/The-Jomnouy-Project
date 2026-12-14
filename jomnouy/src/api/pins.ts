@@ -6,11 +6,12 @@ export const pinsApi = {
     return http<Pin[]>(`/pins?userId=${userId}`)
   },
 
-  create(userId: number, postId: number): Promise<Pin> {
+  // The user's id comes from the verified JWT on the server.
+  create(postId: number): Promise<Pin> {
     return http<Pin>('/pins', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId, postId }),
+      body: JSON.stringify({ postId }),
     })
   },
 

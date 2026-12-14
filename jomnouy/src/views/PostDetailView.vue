@@ -58,7 +58,10 @@ const reportTarget = ref<{
 } | null>(null)
 
 const isOwner = computed(
-  () => store.currentPost !== null && store.currentPost.userId === session.currentUser.id,
+  () =>
+    store.currentPost !== null &&
+    session.currentUser !== null &&
+    store.currentPost.userId === session.currentUser.id,
 )
 const isPinned = computed(() =>
   store.currentPost ? store.isPinned(store.currentPost.id) : false,
@@ -83,9 +86,13 @@ function load() {
 }
 
 watch(
-  () => session.currentUser.id,
+  () => session.currentUser?.id ?? null,
   (userId) => {
-    void store.loadMyPins(userId)
+    if (userId !== null) {
+      void store.loadMyPins(userId)
+    } else {
+      store.clearMyPins()
+    }
   },
   { immediate: true },
 )
@@ -114,11 +121,11 @@ async function toggleClosed() {
 }
 
 async function handlePin() {
-  if (!store.currentPost) return
+  if (!store.currentPost || !session.isLoggedIn) return
   actionBusy.value = true
   actionError.value = ''
   try {
-    const nowPinned = await store.togglePin(session.currentUser.id, store.currentPost.id)
+    const nowPinned = await store.togglePin(store.currentPost.id)
     actionNotice.value = nowPinned
       ? 'Post pinned to your board.'
       : 'Post removed from your pins.'
@@ -155,7 +162,7 @@ async function submitReply(parentId: number) {
 
   replyBusy.value = true
   try {
-    await store.addComment(store.currentPost.id, text, session.currentUser.id, parentId)
+    await store.addComment(store.currentPost.id, text, parentId)
     closeReplyBox()
   } catch (e) {
     replyError.value = e instanceof Error ? e.message : 'Could not post reply.'
@@ -202,10 +209,6 @@ async function confirmDelete() {
   }
 }
 
-function handleReportSubmitted(message: string) {
-  actionNotice.value = message
-}
-
 async function submitComment() {
   commentSubmitted.value = true
   commentError.value = ''
@@ -214,7 +217,7 @@ async function submitComment() {
 
   commentBusy.value = true
   try {
-    await store.addComment(store.currentPost.id, text, session.currentUser.id)
+    await store.addComment(store.currentPost.id, text)
     commentText.value = ''
     commentSubmitted.value = false
   } catch (e) {
@@ -228,7 +231,27 @@ async function submitComment() {
 <template>
   <div class="page narrow stack">
     <div>
-      <RouterLink :to="{ name: 'home' }" class="btn">← Back to feed</RouterLink>
+      <RouterLink
+        :to="{ name: 'home' }"
+        class="btn-back-arrow"
+        aria-label="Back to feed"
+        title="Back to feed"
+      >
+        <svg
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <line x1="19" y1="12" x2="5" y2="12" />
+          <polyline points="12 19 5 12 12 5" />
+        </svg>
+      </RouterLink>
     </div>
 
     <SkeletonCard v-if="store.loading" />
@@ -248,15 +271,15 @@ async function submitComment() {
             <span v-if="isPinned" class="tag pinned-badge">Pinned</span>
             <span class="tag">{{ store.currentPost.category }}</span>
             <span
-              v-if="store.currentPost.category === 'Help'"
-              class="tag"
-              :class="{ fill: !store.currentPost.isClosed }"
+              v-if="store.currentPost.isClosed && store.currentPost.category !== 'Question'"
+              class="tag closed-badge"
             >
-              {{ store.currentPost.isClosed ? 'Closed' : 'Open' }}
+              Closed
             </span>
           </div>
 
           <ItemActionsMenu
+            v-if="session.isLoggedIn"
             :menu-id="`post-${store.currentPost.id}`"
             :is-owner="isOwner"
             :is-moderator="session.isModerator"
@@ -342,7 +365,13 @@ async function submitComment() {
       <section class="box pad stack comment-section">
         <h2>Comments ({{ store.comments.length }})</h2>
 
-        <form ref="commentBoxRef" class="comment-box stack" novalidate @submit.prevent="submitComment">
+        <form
+          v-if="session.isLoggedIn"
+          ref="commentBoxRef"
+          class="comment-box stack"
+          novalidate
+          @submit.prevent="submitComment"
+        >
           <label for="new-comment-text" class="comment-form-label">Add a comment</label>
           <textarea
             id="new-comment-text"
@@ -381,6 +410,13 @@ async function submitComment() {
           </div>
         </form>
 
+        <div v-else ref="commentBoxRef" class="notice">
+          <RouterLink :to="{ name: 'login', query: { redirect: route.fullPath } }">
+            Log in
+          </RouterLink>
+          to add a comment or reply.
+        </div>
+
         <p v-if="threadedComments.length === 0" class="muted">No comments yet.</p>
 
         <!-- Single v-for rendering the depth-first ordered thread, visual indent capped at 3 levels -->
@@ -407,8 +443,9 @@ async function submitComment() {
             </div>
 
             <ItemActionsMenu
+              v-if="session.isLoggedIn"
               :menu-id="`comment-${item.comment.id}`"
-              :is-owner="item.comment.userId === session.currentUser.id"
+              :is-owner="session.currentUser !== null && item.comment.userId === session.currentUser.id"
               :is-moderator="session.isModerator"
               label="Comment options"
               @edit="editingComment = item.comment"
@@ -419,7 +456,7 @@ async function submitComment() {
 
           <p class="comment-body">{{ item.comment.content }}</p>
 
-          <div class="comment-footer">
+          <div v-if="session.isLoggedIn" class="comment-footer">
             <button
               type="button"
               class="btn-reply"
@@ -499,7 +536,6 @@ async function submitComment() {
         :post-id="reportTarget?.postId ?? null"
         :comment-id="reportTarget?.commentId ?? null"
         @close="reportTarget = null"
-        @submitted="handleReportSubmitted"
       />
     </template>
   </div>

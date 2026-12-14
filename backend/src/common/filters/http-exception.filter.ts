@@ -29,9 +29,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
         message = r.message ?? exception.message;
         error = r.error ?? this.statusToError(status);
       }
-    } else if (exception instanceof Error) {
-      message = exception.message;
     }
+    // Unexpected errors keep the generic "Internal server error" message so
+    // database details and stack traces are never leaked to the client.
 
     response.status(status).json({
       statusCode: status,
@@ -52,6 +52,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
         return 'Not Found';
       case 409:
         return 'Conflict';
+      case 429:
+        return 'Too Many Requests';
       default:
         return 'Error';
     }

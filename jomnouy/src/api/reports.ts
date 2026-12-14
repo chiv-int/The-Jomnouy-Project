@@ -9,10 +9,24 @@ export const reportsApi = {
   },
 
   create(data: NewReport): Promise<Report> {
+    const payload =
+      data.reason === 'Other' && data.details !== undefined
+        ? {
+            reason: data.reason,
+            details: data.details,
+            postId: data.postId,
+            commentId: data.commentId,
+          }
+        : {
+            reason: data.reason,
+            postId: data.postId,
+            commentId: data.commentId,
+          }
+
     return http<Report>('/reports', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
+      body: JSON.stringify(payload),
     })
   },
 

@@ -45,8 +45,27 @@ I moved Story 2 (blocklist filters for users and topics), Story 8 (location tagg
 - [x] README documents database setup, migration, seeding, and starting the API
 - [x] Backend build and lint pass; 5 API e2e checks pass
 - [x] Re-run the documented HTTP status-code checks against the live PostgreSQL-backed API
-- [ ] Push the M2 branch, merge the PR, and create/push the `m2` tag
+- [x] Push the M2 branch, merge the PR, and create/push the `m2` tag
 
 ### Explain: Where are the many-side foreign keys, and why is Pin a join table?
 
 Each post has one author, but a user can write many posts, so `Post.userId` stores the foreign key on the many side. A user can pin many posts and each post can be pinned by many users, so `Pin` stores each user-post pair; its unique constraint prevents the same user from pinning the same post twice.
+
+---
+
+## M3 Integrated app (week 9)
+
+- [x] Frontend calls the real API; the mock (`json-server`) is gone
+- [x] Registration, login, logout; passwords hashed with `argon2`
+- [x] Guards on the API for authentication (`JwtAuthGuard`), roles (`RolesGuard`), and ownership (`403 Forbidden`)
+- [x] Route guards in Vue (`requiresAuth`, `moderatorOnly`); the UI hides actions a guest or member cannot do
+- [x] Security checklist from week 9 run on the app; findings fixed and documented in `docs/security-checklist.md`
+- [ ] 3-minute demo in the practice session
+
+### Explain: Where is the token stored in the browser, and what attack does that choice protect against or expose?
+
+The JWT is stored in `localStorage` under the key `jomnouy-token` in `src/stores/session.ts` and sent manually in the `Authorization: Bearer <token>` header by `src/api/http.ts`.
+
+- **What it protects against (CSRF):** Because the browser never automatically attaches `localStorage` values to cross-site requests the way it sends cookies, another malicious website cannot trick the browser into submitting authenticated requests on the user's behalf.
+- **What it exposes (XSS):** Any JavaScript running on the page can read `localStorage`. If an attacker ever injected a script via Cross-Site Scripting (XSS), they could steal the token until it expires (1 hour). To limit that risk, Vue automatically escapes user text in templates, we never render user content with `v-html`, and the backend sets security headers with `helmet()`.
+- **Alternative trade-off:** Moving the token into an `HttpOnly` cookie would hide it from JavaScript (protecting against XSS token theft), but would require CSRF protection (`SameSite` cookie attributes or CSRF tokens).

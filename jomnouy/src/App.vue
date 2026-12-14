@@ -1,20 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import AppHeader from '@/components/AppHeader.vue'
 import SideBar from '@/components/SideBar.vue'
-import { useSessionStore } from '@/stores/session'
 
 const route = useRoute()
-const session = useSessionStore()
 const isMobileNavOpen = ref(false)
 
 const hideShell = computed(() => Boolean(route.meta.hideShell))
 const hideMainSidebar = computed(() => Boolean(route.meta.hideMainSidebar))
-
-onMounted(() => {
-  void session.loadUsers()
-})
 
 function toggleMobileNav() {
   isMobileNavOpen.value = !isMobileNavOpen.value

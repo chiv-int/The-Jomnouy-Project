@@ -37,6 +37,9 @@ async function loadPostForEdit() {
 
   await store.loadPost(editPostId.value)
   if (store.currentPost) {
+    if (session.currentUser && store.currentPost.userId !== session.currentUser.id) {
+      submitError.value = 'You can only edit your own posts.'
+    }
     category.value = store.currentPost.category
     title.value = store.currentPost.title
     content.value = store.currentPost.content
@@ -82,10 +85,11 @@ async function submit() {
       })
       await router.push({ name: 'post-detail', params: { id: editPostId.value } })
     } else {
-      await store.addPost(
-        { category: chosen, title: title.value.trim(), content: content.value.trim() },
-        session.currentUser.id,
-      )
+      await store.addPost({
+        category: chosen,
+        title: title.value.trim(),
+        content: content.value.trim(),
+      })
       await router.push({ name: 'home' })
     }
   } catch (e) {

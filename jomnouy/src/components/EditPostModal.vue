@@ -21,9 +21,13 @@ const postsStore = usePostsStore()
 const category = ref<Category>('Question')
 const title = ref('')
 const content = ref('')
+const isClosed = ref(false)
 const submitted = ref(false)
 const saving = ref(false)
 const serverError = ref('')
+
+// Only Help, Rent, and Sell posts can be marked Open or Closed; Question posts never show status.
+const supportsStatus = computed(() => category.value !== 'Question')
 
 // Reset fields fresh from the post whenever the modal opens (no drafts saved).
 watch(
@@ -33,6 +37,7 @@ watch(
       category.value = props.post.category
       title.value = props.post.title
       content.value = props.post.content
+      isClosed.value = Boolean(props.post.isClosed)
       submitted.value = false
       saving.value = false
       serverError.value = ''
@@ -69,6 +74,8 @@ async function handleSave() {
       category: category.value,
       title: title.value.trim(),
       content: content.value.trim(),
+      // Changing a closed post to Question automatically reopens it (isClosed: false).
+      isClosed: supportsStatus.value ? isClosed.value : false,
     })
     emit('saved', updated)
     emit('close')
@@ -97,11 +104,41 @@ async function handleSave() {
           class="chip"
           :class="{ 'is-selected': category === option }"
         >
-          <input v-model="category" type="radio" name="edit-post-category" :value="option" />
+          <input
+            v-model="category"
+            type="radio"
+            :name="`edit-post-category-${post?.id ?? 'none'}`"
+            :value="option"
+            :disabled="saving"
+          />
           {{ option }}
         </label>
       </fieldset>
       <p v-if="submitted && errors.category" class="error">{{ errors.category }}</p>
+
+      <fieldset v-if="supportsStatus" class="row">
+        <legend>Status</legend>
+        <label class="chip" :class="{ 'is-selected': !isClosed }">
+          <input
+            v-model="isClosed"
+            type="radio"
+            :name="`edit-post-status-${post?.id ?? 'none'}`"
+            :value="false"
+            :disabled="saving"
+          />
+          Open
+        </label>
+        <label class="chip" :class="{ 'is-selected': isClosed }">
+          <input
+            v-model="isClosed"
+            type="radio"
+            :name="`edit-post-status-${post?.id ?? 'none'}`"
+            :value="true"
+            :disabled="saving"
+          />
+          Closed
+        </label>
+      </fieldset>
 
       <label>
         Title

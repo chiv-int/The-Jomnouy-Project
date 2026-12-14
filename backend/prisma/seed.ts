@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import argon2 from 'argon2';
 import { PrismaPg } from '@prisma/adapter-pg';
 import {
   PrismaClient,
@@ -24,23 +25,30 @@ const prisma = new PrismaClient({
 async function main() {
   console.log('Seeding database from jomnouy/db.json...');
 
+  // Hash demo passwords before opening the DB transaction.
+  const memberHash = await argon2.hash('member123');
+  const moderatorHash = await argon2.hash('moderator123');
+
   await prisma.$transaction(async (tx) => {
     // Keep the reset and all seed writes atomic.
     await tx.$executeRawUnsafe(
       'TRUNCATE TABLE "Pin", "Report", "Comment", "Post", "User" RESTART IDENTITY CASCADE;',
     );
 
-    // 1. Seed Users (username is unique lowercase; displayName is shown in the UI).
+    // 1. Seed Users (username is unique lowercase; passwords are hashed with argon2).
     for (const user of dbData.users) {
       const displayName = String(user.name);
       const username = displayName.toLowerCase().replace(/[^a-z0-9_]/g, '_');
+      const isMod = displayName === 'Moderator';
 
       await tx.user.create({
         data: {
           id: user.id,
+          email: `${username}@example.com`,
           username,
           displayName,
-          role: displayName === 'Moderator' ? Role.moderator : Role.member,
+          passwordHash: isMod ? moderatorHash : memberHash,
+          role: isMod ? Role.moderator : Role.member,
         },
       });
     }

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useSessionStore } from '@/stores/session'
 
+const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
 
@@ -12,7 +13,6 @@ const showPassword = ref(false)
 const submitted = ref(false)
 const submitting = ref(false)
 const serverError = ref('')
-const infoMessage = ref('')
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -26,38 +26,28 @@ const errors = computed(() => {
 
 const isValid = computed(() => !errors.value.email && !errors.value.password)
 
-function handleForgotPassword() {
-  infoMessage.value = 'Password reset will be connected when authentication is added in M3.'
+// Only follow internal paths (avoid open-redirect to another website).
+function safeRedirect(): string | null {
+  const raw = route.query.redirect
+  if (typeof raw === 'string' && raw.startsWith('/') && !raw.startsWith('//')) {
+    return raw
+  }
+  return null
 }
 
 async function submit() {
   submitted.value = true
   serverError.value = ''
-  infoMessage.value = ''
 
-  if (!isValid.value) {
-    serverError.value = 'Incorrect email or password.'
-    return
-  }
+  if (!isValid.value) return
 
   submitting.value = true
   try {
-    // UI-ready preview until M3 adds POST /auth/login.
-    await new Promise((resolve) => setTimeout(resolve, 350))
-
-    const normalizedEmail = email.value.trim().toLowerCase()
-    if (password.value === 'wrong' || normalizedEmail === 'wrong@example.com') {
-      serverError.value = 'Incorrect email or password.'
-      return
-    }
-
-    await session.loadUsers()
-    const targetRole = normalizedEmail.includes('mod') ? 'moderator' : 'member'
-    const matchingUser = session.users.find((u) => u.role === targetRole)
-    if (matchingUser) {
-      session.setCurrentUser(matchingUser.id)
-    }
-    await router.push({ name: 'home' })
+    await session.login(email.value.trim(), password.value)
+    const nextPath = safeRedirect()
+    await router.push(nextPath ?? { name: 'home' })
+  } catch (e) {
+    serverError.value = e instanceof Error ? e.message : 'Could not log in.'
   } finally {
     submitting.value = false
   }
@@ -76,10 +66,6 @@ async function submit() {
 
       <div v-if="serverError" class="auth-error-banner" role="alert">
         {{ serverError }}
-      </div>
-
-      <div v-if="infoMessage" class="notice" role="status">
-        {{ infoMessage }}
       </div>
 
       <form class="auth-form" novalidate @submit.prevent="submit">
@@ -129,15 +115,18 @@ async function submit() {
       </form>
 
       <div class="auth-footer-links">
-        <RouterLink :to="{ name: 'signup' }" class="auth-link">Create an account</RouterLink>
-        <button type="button" class="auth-link-btn" @click="handleForgotPassword">
-          Forgot password?
-        </button>
+        <RouterLink
+          :to="
+            route.query.redirect
+              ? { name: 'signup', query: { redirect: route.query.redirect } }
+              : { name: 'signup' }
+          "
+          class="auth-link"
+        >
+          Create an account
+        </RouterLink>
+        <RouterLink :to="{ name: 'home' }" class="auth-link">Back to board</RouterLink>
       </div>
-
-      <p class="auth-m3-note">
-        UI preview — connects to real JWT authentication in Milestone 3.
-      </p>
     </section>
   </main>
 </template>

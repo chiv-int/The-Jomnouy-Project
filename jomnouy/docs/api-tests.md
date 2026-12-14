@@ -506,3 +506,162 @@ interface ApiErrorResponse {
   ```json
   {"statusCode":404,"error":"Not Found","message":"Comment 5 not found"}
   ```
+
+---
+
+## 5. Report Reason Validation Tests (M3)
+
+**Date:** December 14, 2026  
+**Auth:** Bearer JWT from `POST /auth/login` (`dara@example.com`).  
+**Test Client:** `curl.exe` on Windows PowerShell against live NestJS + PostgreSQL container.
+
+### Summary Results Table
+
+| # | Test Case / Description | HTTP Request | Expected Status | Actual Status | Result |
+|---|---|---|---|---|---|
+| 26 | Create report with valid reason (`"AI-generated"`) | `POST /reports` | `201 Created` | `201 Created` | **PASS** |
+| 27 | Reject report with missing reason | `POST /reports` | `400 Bad Request` | `400 Bad Request` | **PASS** |
+| 28 | Reject report with made-up reason (`"Too loud"`) | `POST /reports` | `400 Bad Request` | `400 Bad Request` | **PASS** |
+
+### Actual Responses Recorded
+
+#### Test 26: `POST /reports` with valid reason (`"AI-generated"`)
+- **Request:**
+  ```powershell
+  '{"reason":"AI-generated","postId":2,"commentId":null}' | curl.exe -s -w "`nHTTP %{http_code}`n" -X POST http://localhost:3000/reports -H "Content-Type: application/json" -H "Authorization: Bearer $token" --data-binary "@-"
+  ```
+- **Status:** `HTTP 201`
+- **Body:**
+  ```json
+  {"id":6,"reporterId":1,"reason":"AI-generated","postId":2,"commentId":null,"status":"pending","createdAt":"2026-12-14T03:18:12.111Z"}
+  ```
+
+#### Test 27: `POST /reports` with missing reason
+- **Request:**
+  ```powershell
+  '{"postId":2,"commentId":null}' | curl.exe -s -w "`nHTTP %{http_code}`n" -X POST http://localhost:3000/reports -H "Content-Type: application/json" -H "Authorization: Bearer $token" --data-binary "@-"
+  ```
+- **Status:** `HTTP 400`
+- **Body:**
+  ```json
+  {"statusCode":400,"error":"Bad Request","message":["reason must be one of the following values: Spam, AI-generated, Other"]}
+  ```
+
+#### Test 28: `POST /reports` with made-up reason (`"Too loud"`)
+- **Request:**
+  ```powershell
+  '{"reason":"Too loud","postId":2,"commentId":null}' | curl.exe -s -w "`nHTTP %{http_code}`n" -X POST http://localhost:3000/reports -H "Content-Type: application/json" -H "Authorization: Bearer $token" --data-binary "@-"
+  ```
+- **Status:** `HTTP 400`
+- **Body:**
+  ```json
+  {"statusCode":400,"error":"Bad Request","message":["reason must be one of the following values: Spam, AI-generated, Other"]}
+  ```
+
+---
+
+## 6. Report Details (`Other` Explanation) Tests
+
+**Date:** December 14, 2026  
+**Migration:** `20261214033000_report_details`  
+**Auth:** Bearer JWT from `POST /auth/login` (`dara@example.com`).  
+**Test Client:** `curl.exe` on Windows PowerShell against live NestJS + PostgreSQL container.
+
+### Summary Results Table
+
+| # | Test Case / Description | HTTP Request | Expected Status | Actual Status | Result |
+|---|---|---|---|---|---|
+| 29 | `Other` with valid details (5–300 chars) | `POST /reports` | `201 Created` | `201 Created` | **PASS** |
+| 30 | `Other` with no details | `POST /reports` | `400 Bad Request` | `400 Bad Request` | **PASS** |
+| 31 | `Other` with 3-character details | `POST /reports` | `400 Bad Request` | `400 Bad Request` | **PASS** |
+| 32 | `Other` with 301-character details | `POST /reports` | `400 Bad Request` | `400 Bad Request` | **PASS** |
+| 33 | `Spam` with details sent returns `201` and stores `details: null` | `POST /reports` | `201 Created` (`details: null`) | `201 Created` (`details: null`) | **PASS** |
+
+### Actual Responses Recorded
+
+#### Test 29: `Other` with valid details (`POST /reports`)
+- **Request:**
+  ```powershell
+  '{"reason":"Other","details":"Misleading price listed on this item.","postId":2,"commentId":null}' | curl.exe -s -w "`nHTTP %{http_code}`n" -X POST http://localhost:3000/reports -H "Content-Type: application/json" -H "Authorization: Bearer $token" --data-binary "@-"
+  ```
+- **Status:** `HTTP 201`
+- **Body:**
+  ```json
+  {"id":8,"reporterId":1,"reason":"Other","details":"Misleading price listed on this item.","postId":2,"commentId":null,"status":"pending","createdAt":"2026-12-14T03:34:53.192Z"}
+  ```
+
+#### Test 30: `Other` with no details (`POST /reports`)
+- **Request:**
+  ```powershell
+  '{"reason":"Other","postId":2,"commentId":null}' | curl.exe -s -w "`nHTTP %{http_code}`n" -X POST http://localhost:3000/reports -H "Content-Type: application/json" -H "Authorization: Bearer $token" --data-binary "@-"
+  ```
+- **Status:** `HTTP 400`
+- **Body:**
+  ```json
+  {"statusCode":400,"error":"Bad Request","message":["details must be longer than or equal to 5 characters","details must be a string"]}
+  ```
+
+#### Test 31: `Other` with 3 characters (`POST /reports`)
+- **Request:**
+  ```powershell
+  '{"reason":"Other","details":"abc","postId":2,"commentId":null}' | curl.exe -s -w "`nHTTP %{http_code}`n" -X POST http://localhost:3000/reports -H "Content-Type: application/json" -H "Authorization: Bearer $token" --data-binary "@-"
+  ```
+- **Status:** `HTTP 400`
+- **Body:**
+  ```json
+  {"statusCode":400,"error":"Bad Request","message":["details must be longer than or equal to 5 characters"]}
+  ```
+
+#### Test 32: `Other` with 301 characters (`POST /reports`)
+- **Status:** `HTTP 400`
+- **Body:**
+  ```json
+  {"statusCode":400,"error":"Bad Request","message":["details must be shorter than or equal to 300 characters"]}
+  ```
+
+#### Test 33: `Spam` with details sent (`POST /reports`)
+- **Request:**
+  ```powershell
+  '{"reason":"Spam","details":"Should be ignored and stored as null","postId":2,"commentId":null}' | curl.exe -s -w "`nHTTP %{http_code}`n" -X POST http://localhost:3000/reports -H "Content-Type: application/json" -H "Authorization: Bearer $token" --data-binary "@-"
+  ```
+- **Status:** `HTTP 201`
+- **Body:**
+  ```json
+  {"id":9,"reporterId":1,"reason":"Spam","details":null,"postId":2,"commentId":null,"status":"pending","createdAt":"2026-12-14T03:34:53.291Z"}
+  ```
+
+---
+
+## 7. Account Settings API Tests (`/users/me`, `/users/me/password`, `/users/username-available`)
+
+**Date:** December 14, 2026  
+**Migration:** `20261214034000_user_phone`  
+**Auth:** Bearer JWT from `POST /auth/login` (`dara@example.com`, `sophea@example.com`).  
+**Test Client:** `curl.exe` on Windows PowerShell against live NestJS + PostgreSQL container (re-seeded cleanly afterwards).
+
+### Summary Results Table
+
+| # | Test Case / Description | HTTP Request | Expected Status | Actual Status | Result |
+|---|---|---|---|---|---|
+| 34 | No token on all 4 new routes | `GET/PATCH /users/me`, `PATCH /users/me/password`, `GET /users/username-available` | `401 Unauthorized` | `401 Unauthorized` | **PASS** |
+| 35 | Read own settings (includes `phone`) | `GET /users/me` | `200 OK` | `200 OK` | **PASS** |
+| 36 | Empty update body | `PATCH /users/me` (`{}`) | `400 Bad Request` | `400 Bad Request` | **PASS** |
+| 37 | Username already taken (`sophea`) | `PATCH /users/me` | `409 Conflict` | `409 Conflict` | **PASS** |
+| 38 | Sending own current username (`dara`) | `PATCH /users/me` | `200 OK` | `200 OK` | **PASS** |
+| 39 | Bad username format (`a!`) | `PATCH /users/me` | `400 Bad Request` | `400 Bad Request` | **PASS** |
+| 40 | Duplicate displayName (`Sophea`) allowed | `PATCH /users/me` | `200 OK` | `200 OK` | **PASS** |
+| 41 | Invalid phone (`12345`) | `PATCH /users/me` | `400 Bad Request` | `400 Bad Request` | **PASS** |
+| 42 | Valid phone with spaces/dashes (`+855 12-345-678`) | `PATCH /users/me` | `200 OK` (cleaned) | `200 OK` (`+85512345678`) | **PASS** |
+| 43 | Privacy: `GET /users/1` and `GET /posts/1` omit `phone`/`email`/`passwordHash` | `GET /users/1`, `GET /posts/1` | `200 OK` (no `phone`) | `200 OK` (no `phone`) | **PASS** |
+| 44 | Phone already used by another user | `PATCH /users/me` (as Sophea) | `409 Conflict` | `409 Conflict` | **PASS** |
+| 45 | Remove phone (`null`) | `PATCH /users/me` | `200 OK` (`phone: null`) | `200 OK` (`phone: null`) | **PASS** |
+| 46 | Username availability (own `true`, taken `false`, bad format `400`) | `GET /users/username-available?username=...` | `200` / `200` / `400` | `200` / `200` / `400` | **PASS** |
+| 47 | Wrong current password | `PATCH /users/me/password` | `400 Bad Request` | `400 Bad Request` | **PASS** |
+| 48 | New password too short (`abc1`) | `PATCH /users/me/password` | `400 Bad Request` | `400 Bad Request` | **PASS** |
+| 49 | Change password `204`, old login `401`, new login `200` | `PATCH /users/me/password` + `POST /auth/login` | `204`, `401`, `200` | `204`, `401`, `200` | **PASS** |
+
+### Selected Recorded Responses
+- **Username taken (`409`):** `{"statusCode":409,"error":"Conflict","message":"That username is already taken."}`
+- **Phone already connected (`409`):** `{"statusCode":409,"error":"Conflict","message":"This phone number is already connected to another account."}`
+- **Wrong current password (`400`):** `{"statusCode":400,"error":"Bad Request","message":"Current password is incorrect."}`
+- **Public privacy check (`GET /users/1`):** `{"id":1,"username":"dara","displayName":"Sophea","role":"member"}` (no `phone`, `email`, or `passwordHash`).

@@ -35,11 +35,15 @@ function load() {
   void store.searchPeople(query.value)
 }
 
-// Keep pin button states synced with whichever user is selected in the header.
+// Keep pin button states synced with the logged-in user (clear pins when logged out).
 watch(
-  () => currentUser.value.id,
+  () => currentUser.value?.id ?? null,
   (userId) => {
-    void store.loadMyPins(userId)
+    if (userId !== null) {
+      void store.loadMyPins(userId)
+    } else {
+      store.clearMyPins()
+    }
   },
   { immediate: true },
 )

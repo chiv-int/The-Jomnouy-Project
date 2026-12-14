@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
+import AccountMenu from '@/components/AccountMenu.vue'
 import { useSessionStore } from '@/stores/session'
 
 defineProps<{
@@ -15,7 +16,7 @@ const emit = defineEmits<{
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
-const { users, currentUser, isModerator } = storeToRefs(session)
+const { currentUser, isLoggedIn, isModerator } = storeToRefs(session)
 
 // Local state: only the header cares about what is typed in the search box.
 const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
@@ -27,15 +28,14 @@ watch(
   },
 )
 
-// If switching to a non-moderator user while on a moderator page, leave that page.
-watch(isModerator, (allowed) => {
-  if (!allowed && route.meta.moderatorOnly) void router.push({ name: 'home' })
+// If the session expires while on a protected route, leave that page.
+watch([isLoggedIn, isModerator], ([loggedIn, allowed]) => {
+  if (!loggedIn && (route.meta.requiresAuth || route.meta.moderatorOnly)) {
+    void router.push({ name: 'login', query: { redirect: route.fullPath } })
+  } else if (!allowed && route.meta.moderatorOnly) {
+    void router.push({ name: 'home' })
+  }
 })
-
-function onUserChange(event: Event) {
-  const select = event.target as HTMLSelectElement
-  session.setCurrentUser(Number(select.value))
-}
 
 function submitSearch() {
   const q = search.value.trim()
@@ -121,38 +121,18 @@ function submitSearch() {
     </div>
 
     <div class="nav-right">
-      <RouterLink :to="{ name: 'post-new' }" class="btn btn-primary btn-new-post">
-        + New post
-      </RouterLink>
+      <template v-if="isLoggedIn && currentUser">
+        <RouterLink :to="{ name: 'post-new' }" class="btn btn-primary btn-new-post">
+          + New post
+        </RouterLink>
 
-      <RouterLink
-        to="/profile"
-        class="avatar"
-        aria-label="My profile"
-        :title="`My profile: ${currentUser.displayName} (@${currentUser.username})`"
-      >
-        {{ currentUser.displayName.charAt(0) }}
-      </RouterLink>
+        <AccountMenu />
+      </template>
 
-      <div
-        class="demo-user-control"
-        title="For testing only. Real login comes later."
-      >
-        <span class="demo-badge" aria-hidden="true">DEMO</span>
-        <label for="demo-user-select" class="demo-user-label">Demo user</label>
-        <select
-          id="demo-user-select"
-          :value="currentUser.id"
-          class="demo-user-select"
-          aria-label="Demo user"
-          title="For testing only. Real login comes later."
-          @change="onUserChange"
-        >
-          <option v-for="user in users" :key="user.id" :value="user.id">
-            {{ user.displayName }} (@{{ user.username }})
-          </option>
-        </select>
-      </div>
+      <template v-else>
+        <RouterLink :to="{ name: 'login' }" class="btn btn-sm">Log in</RouterLink>
+        <RouterLink :to="{ name: 'signup' }" class="btn btn-primary btn-sm">Sign up</RouterLink>
+      </template>
     </div>
   </header>
 </template>

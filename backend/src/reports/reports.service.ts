@@ -37,7 +37,7 @@ export class ReportsService {
     return report;
   }
 
-  async create(dto: CreateReportDto) {
+  async create(dto: CreateReportDto, reporterId: number) {
     // Business rule: exactly one target (postId or commentId) must be set
     const hasPost = dto.postId !== undefined && dto.postId !== null;
     const hasComment = dto.commentId !== undefined && dto.commentId !== null;
@@ -48,10 +48,10 @@ export class ReportsService {
       );
     }
 
-    // Verify reporter user exists
-    const user = await this.prisma.user.findUnique({ where: { id: dto.reporterId } });
+    // reporterId comes from the verified JWT, never from the client request body.
+    const user = await this.prisma.user.findUnique({ where: { id: reporterId } });
     if (!user) {
-      throw new NotFoundException(`User ${dto.reporterId} not found`);
+      throw new NotFoundException(`User ${reporterId} not found`);
     }
 
     // Verify target post or comment exists
@@ -71,14 +71,20 @@ export class ReportsService {
       }
     }
 
+    // Only store written details when the reporter chose "Other"; otherwise store null.
+    const details =
+      dto.reason === 'Other' && typeof dto.details === 'string'
+        ? dto.details.trim()
+        : null;
+
     return this.prisma.report.create({
       data: {
-        reporterId: dto.reporterId,
+        reporterId,
         reason: dto.reason,
+        details,
         postId: dto.postId ?? null,
         commentId: dto.commentId ?? null,
-        status: (dto.status ?? 'pending') as ReportStatus,
-        ...(dto.createdAt ? { createdAt: new Date(dto.createdAt) } : {}),
+        status: ReportStatus.pending,
       },
     });
   }

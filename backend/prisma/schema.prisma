@@ -26,16 +26,22 @@ enum ReportStatus {
 }
 
 model User {
-  id          Int       @id @default(autoincrement())
+  id           Int       @id @default(autoincrement())
+  // Used to log in. Private: never returned by the public user endpoints.
+  email        String    @unique @db.VarChar(255)
+  // argon2 hash of the password. The plain password is never stored.
+  passwordHash String    @db.VarChar(255)
   // Unique handle, stored lowercase (3-20 chars: letters, digits, underscore).
-  username    String    @unique @db.VarChar(20)
+  username     String    @unique @db.VarChar(20)
   // Shown in the UI; multiple users may share the same displayName.
-  displayName String    @db.VarChar(50)
-  role        Role      @default(member)
-  posts       Post[]
-  comments    Comment[]
-  reports     Report[]
-  pins        Pin[]
+  displayName  String    @db.VarChar(50)
+  // Optional unique phone number (private: returned only by GET/PATCH /users/me).
+  phone        String?   @unique @db.VarChar(20)
+  role         Role      @default(member)
+  posts        Post[]
+  comments     Comment[]
+  reports      Report[]
+  pins         Pin[]
 }
 
 model Post {
@@ -78,6 +84,8 @@ model Report {
   reporterId Int
   reporter   User         @relation(fields: [reporterId], references: [id], onDelete: Cascade)
   reason     String       @db.VarChar(255)
+  // Optional written explanation (required when reason is "Other"; null otherwise).
+  details    String?      @db.Text
   postId     Int?
   post       Post?        @relation(fields: [postId], references: [id], onDelete: Cascade)
   commentId  Int?

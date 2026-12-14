@@ -20,8 +20,11 @@ erDiagram
 
     User {
         int id PK "Unique identifier"
+        string email UK "Unique lowercase login email (never returned by API)"
         string username UK "Unique lowercase handle (3-20 chars: a-z, 0-9, _)"
         string displayName "Display name (not unique, 1-50 chars)"
+        string phone UK "Nullable unique phone (private: returned only by /users/me)"
+        string passwordHash "argon2 password hash (never returned by API)"
         string role "member | moderator"
     }
 
@@ -46,7 +49,8 @@ erDiagram
     Report {
         int id PK "Unique identifier"
         int reporterId FK "User who submitted report"
-        string reason "Reason for reporting"
+        string reason "Spam | AI-generated | Other (legacy seeded text still loads)"
+        string details "Nullable explanation (required 5-300 chars when reason is Other)"
         int postId "FK, nullable - Target post ID"
         int commentId "FK, nullable - Target comment ID"
         string status "pending | resolved | dismissed"
@@ -77,8 +81,10 @@ Each relationship in the database is defined with its cardinality and a clear on
 
 ---
 
-## 3. Unique `username` vs Non-Unique `displayName` & Normalized Authors
+## 3. Authentication Fields, Unique `username` & Normalized Authors
 
+- `User.email` has a **UNIQUE** index (`User_email_key`) and is stored lowercase for login. `User.passwordHash` stores an `argon2` hash (never plain text). Neither `email` nor `passwordHash` is ever returned by the API.
+- `User.phone` is a nullable string with a **UNIQUE** index (`User_phone_key`): multiple users may have `NULL`, but no two users can share the same phone number. `phone` is private and is only returned by `GET /users/me` and `PATCH /users/me`.
 - `User.username` has a **UNIQUE** index (`User_username_key`) and is stored lowercase (3–20 characters: letters, digits, and underscore), so every member has one unambiguous handle.
 - `User.displayName` is **not unique** so multiple community members can share the same display name.
 - Neither `Post` nor `Comment` stores a redundant `authorName` column; instead, the backend joins the `User` relation via `userId` and returns `author: { id, username, displayName }`.

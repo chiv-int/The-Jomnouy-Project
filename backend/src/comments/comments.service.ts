@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -8,6 +9,7 @@ import { CreateCommentDto } from './dto/create-comment.dto.js';
 import { UpdateCommentDto } from './dto/update-comment.dto.js';
 import { ListCommentsQuery } from './dto/list-comments.query.js';
 import { Prisma } from '../generated/prisma/client.js';
+import type { AuthUser } from '../auth/auth-user.js';
 
 const COMMENT_INCLUDE = {
   user: {
@@ -56,17 +58,17 @@ export class CommentsService {
     return formatComment(comment);
   }
 
-  async create(dto: CreateCommentDto) {
+  async create(dto: CreateCommentDto, userId: number) {
     // Validate that the referenced post exists.
     const post = await this.prisma.post.findUnique({ where: { id: dto.postId } });
     if (!post) {
       throw new NotFoundException(`Post ${dto.postId} not found`);
     }
 
-    // Validate that the referenced user exists.
-    const user = await this.prisma.user.findUnique({ where: { id: dto.userId } });
+    // userId comes from the verified JWT, never from the client request body.
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) {
-      throw new NotFoundException(`User ${dto.userId} not found`);
+      throw new NotFoundException(`User ${userId} not found`);
     }
 
     // If replying to a parent comment, verify it exists (404) and belongs to the same post (400).
@@ -87,7 +89,7 @@ export class CommentsService {
     const created = await this.prisma.comment.create({
       data: {
         postId: dto.postId,
-        userId: dto.userId,
+        userId,
         parentId: dto.parentId ?? null,
         content: dto.content,
       },
@@ -97,8 +99,12 @@ export class CommentsService {
     return formatComment(created);
   }
 
-  async update(id: number, dto: UpdateCommentDto) {
-    await this.findOne(id);
+  async update(id: number, dto: UpdateCommentDto, user: AuthUser) {
+    const comment = await this.findOne(id);
+    // Only the author may edit their own comment (not even a moderator).
+    if (comment.userId !== user.id) {
+      throw new ForbiddenException('You can only edit your own comments');
+    }
 
     const updated = await this.prisma.comment.update({
       where: { id },
@@ -111,8 +117,13 @@ export class CommentsService {
     return formatComment(updated);
   }
 
-  async remove(id: number) {
-    await this.findOne(id);
+  async remove(id: number, user: AuthUser) {
+    const comment = await this.findOne(id);
+    // The author or a moderator may delete a comment.
+    if (comment.userId !== user.id && user.role !== 'moderator') {
+      throw new ForbiddenException('You can only delete your own comments');
+    }
+
     // Cascade delete in PostgreSQL removes all replies to this comment as well.
     await this.prisma.comment.delete({ where: { id } });
   }

@@ -560,30 +560,67 @@ a {
   margin-left: auto;
 }
 
-/* Translucent three vertical dots button matching color scheme */
+/* Minimal three-dots menu button: invisible 40x40 tap target, circular tint on hover/open */
 .btn-three-dots {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   padding: 0;
-  border-radius: 8px;
-  border: 1px solid rgba(27, 107, 68, 0.25);
-  background: rgba(27, 107, 68, 0.06);
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  box-shadow: none;
   color: var(--green);
   cursor: pointer;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  transition: all 0.2s ease;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
 
 .btn-three-dots:hover,
 .btn-three-dots[aria-expanded='true'] {
-  background: rgba(27, 107, 68, 0.16);
-  border-color: var(--green);
+  background: var(--green-light);
   color: var(--green-hover);
-  box-shadow: 0 2px 8px rgba(27, 107, 68, 0.15);
+}
+
+.btn-three-dots:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+
+/* Arrow-only back button matching the three-dots icon button */
+.btn-back-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--green);
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.btn-back-arrow:hover {
+  background: var(--green-light);
+  color: var(--green-hover);
+  text-decoration: none;
+}
+
+.btn-back-arrow:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
 }
 
 /* Translucent floating dropdown menu (teleported to body, positioned via fixed coordinates) */
@@ -626,12 +663,17 @@ a {
   border: none;
   border-radius: 6px;
   background: transparent;
+  color: var(--text);
   font: inherit;
   font-size: 14px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
   transition: all 0.15s ease;
+}
+
+.owner-menu-item:hover {
+  background: var(--green-tint);
 }
 
 .btn-menu-edit {
@@ -2632,6 +2674,13 @@ td {
   font-weight: 700;
 }
 
+.tag.closed-badge {
+  background: #f3f4f6;
+  border-color: var(--border);
+  color: var(--muted);
+  font-weight: 600;
+}
+
 
 /* Reddit-style action bar & pills on PostCard and PostDetailView */
 .post-action-bar {
@@ -2711,4 +2760,293 @@ td {
     height: 40px;
     padding: 0 14px;
   }
+}
+
+/* Report modal radio choices */
+.report-reason-fieldset {
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+
+.report-reason-legend {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 10px;
+}
+
+.report-radio-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.report-radio-option {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--white);
+  color: var(--text);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.report-radio-option:hover {
+  background: var(--card-hover);
+  border-color: var(--green);
+}
+
+.report-radio-option.is-selected {
+  background: var(--green-light);
+  border-color: var(--green);
+}
+
+.report-radio-option input[type='radio'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--green);
+  flex-shrink: 0;
+}
+
+.report-radio-option:has(input[type='radio']:focus-visible) {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+
+/* Account dropdown menu in header */
+.account-menu-container {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.avatar.account-avatar-btn {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  border: none;
+  cursor: pointer;
+}
+
+.account-dropdown-menu {
+  min-width: 210px;
+  max-width: calc(100vw - 16px);
+  z-index: 950;
+}
+
+.account-menu-header {
+  padding: 8px 12px 10px;
+  border-bottom: 1px solid var(--border-light);
+  margin-bottom: 4px;
+}
+
+.account-menu-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.account-menu-handle {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+.account-menu-link {
+  text-decoration: none;
+}
+
+.account-menu-link:hover {
+  text-decoration: none;
+}
+
+.owner-menu-item:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: -2px;
+}
+
+.account-menu-divider {
+  border: none;
+  border-top: 1px solid var(--border-light);
+  margin: 4px 0;
+}
+
+/* Read-only settings view */
+.settings-details {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+}
+
+.settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.settings-row:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.settings-row dt {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.settings-row dd {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.settings-role {
+  text-transform: capitalize;
+}
+
+/* Report modal details textarea & moderation details display */
+.report-details-field {
+  gap: 6px;
+}
+
+.report-details-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.report-details-counter {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.mod-reason-cell {
+  max-width: 240px;
+}
+
+.mod-report-details {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.mod-report-details-full {
+  margin-top: 4px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border-light);
+  font-size: 14px;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* Account settings sections */
+.settings-section {
+  min-width: 0;
+}
+
+.settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.settings-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.settings-username-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.username-prefix-wrap {
+  display: flex;
+  align-items: center;
+  flex: 1 1 220px;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--white);
+  overflow: hidden;
+}
+
+.username-prefix-wrap:focus-within {
+  outline: 2px solid var(--green);
+  outline-offset: 1px;
+  border-color: var(--green);
+}
+
+.username-prefix {
+  padding: 0 10px 0 12px;
+  color: var(--muted);
+  font-weight: 600;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.username-prefix-wrap input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 10px 12px 10px 0;
+  outline: none;
+}
+
+.username-availability {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.username-availability.is-available {
+  color: var(--green);
+}
+
+.username-availability.is-taken {
+  color: var(--error);
+}
+
+.settings-saved-phone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border-light);
+  font-size: 14px;
 }

@@ -1,12 +1,10 @@
 import {
   IsIn,
-  IsInt,
   IsISO8601,
   IsNotEmpty,
   IsOptional,
   IsString,
   Length,
-  Min,
   IsBoolean,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
@@ -14,6 +12,7 @@ import { Transform } from 'class-transformer';
 export const CATEGORIES = ['Question', 'Help', 'Rent', 'Sell'] as const;
 export type Category = (typeof CATEGORIES)[number];
 
+// The author's userId comes from the verified JWT (@CurrentUser), never the request body.
 export class CreatePostDto {
   @IsString()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
@@ -27,10 +26,6 @@ export class CreatePostDto {
 
   @IsIn(CATEGORIES)
   category: Category;
-
-  @IsInt()
-  @Min(1)
-  userId: number;
 
   @IsOptional()
   @IsBoolean()

@@ -1,6 +1,17 @@
 // One place that talks to the network. Every resource file in src/api/ uses it.
 export const BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
 
+let authToken: string | null = null
+let onUnauthorized: (() => void) | null = null
+
+export function setAuthToken(token: string | null) {
+  authToken = token
+}
+
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  onUnauthorized = handler
+}
+
 export class ApiError extends Error {
   status: number
 
@@ -12,14 +23,25 @@ export class ApiError extends Error {
 }
 
 export async function http<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers)
+  const sentToken = authToken
+  if (sentToken && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${sentToken}`)
+  }
+
   let response: Response
   try {
-    response = await fetch(BASE_URL + path, init)
+    response = await fetch(BASE_URL + path, { ...init, headers })
   } catch {
     throw new ApiError(0, 'Cannot reach the server. Is the backend running on port 3000?')
   }
 
   if (!response.ok) {
+    // If our saved JWT was rejected (expired or invalid), clear the local session.
+    if (response.status === 401 && sentToken && onUnauthorized) {
+      onUnauthorized()
+    }
+
     let message = `Request failed (${response.status})`
     try {
       const body = (await response.json()) as { message?: string | string[] }

@@ -18,6 +18,34 @@ export interface User {
   role: Role
 }
 
+// Private account settings returned only by GET/PATCH /users/me (never exposed on public pages).
+export interface UserMe extends User {
+  phone: string | null
+}
+
+export interface UpdateMeInput {
+  displayName?: string
+  username?: string
+  phone?: string | null
+}
+
+export interface ChangePasswordInput {
+  currentPassword: string
+  newPassword: string
+}
+
+export interface LoginInput {
+  email: string
+  password: string
+}
+
+export interface RegisterInput {
+  email: string
+  username: string
+  displayName: string
+  password: string
+}
+
 export interface Post {
   id: number
   userId: number
@@ -46,7 +74,6 @@ export interface PostComment {
 
 export interface NewComment {
   postId: number
-  userId: number
   parentId?: number | null
   content: string
 }
@@ -57,11 +84,20 @@ export interface UpdateComment {
 
 export type ReportStatus = 'pending' | 'resolved' | 'dismissed'
 
+export type ReportReason = 'Spam' | 'AI-generated' | 'Other'
+
+export const REPORT_REASON_OPTIONS: ReadonlyArray<{ value: ReportReason; label: string }> = [
+  { value: 'Spam', label: 'Spam' },
+  { value: 'AI-generated', label: 'AI-generated content' },
+  { value: 'Other', label: 'Other' },
+]
+
 // A report points at a post OR a comment, so it has two nullable foreign keys.
 export interface Report {
   id: number
   reporterId: number
   reason: string
+  details: string | null
   postId: number | null
   commentId: number | null
   status: ReportStatus
@@ -69,8 +105,8 @@ export interface Report {
 }
 
 export interface NewReport {
-  reporterId: number
-  reason: string
+  reason: ReportReason
+  details?: string
   postId: number | null
   commentId: number | null
 }

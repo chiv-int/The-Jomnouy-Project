@@ -31,16 +31,14 @@ export const postsApi = {
     return http<Post>(`/posts/${id}`)
   },
 
-  // Author details are looked up on the server from userId; do not send authorName.
-  create(data: NewPost, userId: number): Promise<Post> {
+  // Author comes from the verified JWT on the server; do not send userId or authorName.
+  create(data: NewPost): Promise<Post> {
     return http<Post>('/posts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         ...data,
-        userId,
         isClosed: false,
-        createdAt: new Date().toISOString(),
       }),
     })
   },

@@ -123,18 +123,23 @@ export const usePostsStore = defineStore('posts', () => {
     }
   }
 
+  function clearMyPins() {
+    latestPinsRequestId++
+    myPins.value = []
+  }
+
   function isPinned(postId: number): boolean {
     return myPins.value.some((pin) => pin.postId === postId)
   }
 
-  async function togglePin(userId: number, postId: number): Promise<Pin | null> {
-    const existing = myPins.value.find((pin) => pin.postId === postId && pin.userId === userId)
+  async function togglePin(postId: number): Promise<Pin | null> {
+    const existing = myPins.value.find((pin) => pin.postId === postId)
     if (existing) {
       await pinsApi.remove(existing.id)
       myPins.value = myPins.value.filter((pin) => pin.id !== existing.id)
       return null
     }
-    const created = await pinsApi.create(userId, postId)
+    const created = await pinsApi.create(postId)
     myPins.value = [...myPins.value, created]
     return created
   }
@@ -149,8 +154,8 @@ export const usePostsStore = defineStore('posts', () => {
   }
 
   // Errors are not caught here: the form shows them next to the Publish button.
-  async function addPost(data: NewPost, userId: number) {
-    const created = await postsApi.create(data, userId)
+  async function addPost(data: NewPost) {
+    const created = await postsApi.create(data)
     posts.value.unshift(created)
     return created
   }
@@ -170,15 +175,9 @@ export const usePostsStore = defineStore('posts', () => {
     if (currentPost.value?.id === id) currentPost.value = null
   }
 
-  async function addComment(
-    postId: number,
-    content: string,
-    userId: number,
-    parentId?: number | null,
-  ) {
+  async function addComment(postId: number, content: string, parentId?: number | null) {
     const created = await commentsApi.create({
       postId,
-      userId,
       parentId: parentId ?? null,
       content,
     })
@@ -220,6 +219,7 @@ export const usePostsStore = defineStore('posts', () => {
     searchPeople,
     loadPost,
     loadMyPins,
+    clearMyPins,
     isPinned,
     togglePin,
     removePinLocal,

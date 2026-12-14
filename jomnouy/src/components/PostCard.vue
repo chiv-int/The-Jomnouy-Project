@@ -14,6 +14,7 @@ const props = defineProps<{
   showUnpin?: boolean
   hidePin?: boolean
   showPinnedBadge?: boolean
+  menuIdPrefix?: string
 }>()
 
 const emit = defineEmits<{
@@ -32,10 +33,11 @@ const activeModal = ref<'edit' | 'delete' | 'report' | null>(null)
 const pinBusy = ref(false)
 const deleteBusy = ref(false)
 const deleteError = ref('')
-const feedback = ref('')
 const actionError = ref('')
 
-const isOwner = computed(() => session.currentUser.id === props.post.userId)
+const isOwner = computed(
+  () => session.currentUser !== null && session.currentUser.id === props.post.userId,
+)
 const pinned = computed(() => Boolean(props.showUnpin) || postsStore.isPinned(props.post.id))
 
 const formattedDate = computed(() => {
@@ -53,6 +55,7 @@ onMounted(async () => {
 })
 
 async function handlePinToggle() {
+  if (!session.isLoggedIn) return
   if (props.showUnpin) {
     emit('unpin', props.post.id)
     return
@@ -60,7 +63,7 @@ async function handlePinToggle() {
   pinBusy.value = true
   actionError.value = ''
   try {
-    const createdPin = await postsStore.togglePin(session.currentUser.id, props.post.id)
+    const createdPin = await postsStore.togglePin(props.post.id)
     emit('pinToggled', props.post, createdPin)
   } catch (e) {
     actionError.value = e instanceof Error ? e.message : 'Could not update pin.'
@@ -70,18 +73,15 @@ async function handlePinToggle() {
 }
 
 function openEdit() {
-  feedback.value = ''
   activeModal.value = 'edit'
 }
 
 function openDelete() {
   deleteError.value = ''
-  feedback.value = ''
   activeModal.value = 'delete'
 }
 
 function openReport() {
-  feedback.value = ''
   activeModal.value = 'report'
 }
 
@@ -102,10 +102,6 @@ async function confirmDelete() {
     deleteBusy.value = false
   }
 }
-
-function handleReportSubmitted(message: string) {
-  feedback.value = message
-}
 </script>
 
 <template>
@@ -116,8 +112,8 @@ function handleReportSubmitted(message: string) {
         <div class="row post-meta">
           <span v-if="showPinnedBadge && pinned" class="tag pinned-badge">Pinned</span>
           <span class="tag">{{ post.category }}</span>
-          <span v-if="post.category === 'Help'" class="tag" :class="{ fill: !post.isClosed }">
-            {{ post.isClosed ? 'Closed' : 'Open' }}
+          <span v-if="post.isClosed && post.category !== 'Question'" class="tag closed-badge">
+            Closed
           </span>
           <span class="muted post-author">
             Posted by
@@ -130,7 +126,8 @@ function handleReportSubmitted(message: string) {
         </div>
 
         <ItemActionsMenu
-          :menu-id="showUnpin ? `pinned-post-${post.id}` : `post-${post.id}`"
+          v-if="session.isLoggedIn"
+          :menu-id="`${menuIdPrefix ?? (showUnpin ? 'pinned-post' : 'post')}-${post.id}`"
           :is-owner="isOwner"
           :is-moderator="session.isModerator"
           :show-pin-option="!hidePin"
@@ -178,7 +175,6 @@ function handleReportSubmitted(message: string) {
         <SharePostButton :post-id="post.id" />
       </div>
 
-      <p v-if="feedback" class="inline-success-msg" role="status">{{ feedback }}</p>
       <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
     </div>
 
@@ -206,7 +202,6 @@ function handleReportSubmitted(message: string) {
       :post-id="post.id"
       :comment-id="null"
       @close="activeModal = null"
-      @submitted="handleReportSubmitted"
     />
   </article>
 </template>

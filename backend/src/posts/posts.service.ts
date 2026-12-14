@@ -1,9 +1,14 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreatePostDto } from './dto/create-post.dto.js';
 import { UpdatePostDto } from './dto/update-post.dto.js';
 import { ListPostsQuery } from './dto/list-posts.query.js';
 import { Prisma } from '../generated/prisma/client.js';
+import type { AuthUser } from '../auth/auth-user.js';
 
 const AUTHOR_INCLUDE = {
   user: {
@@ -74,16 +79,16 @@ export class PostsService {
     return formatPost(post);
   }
 
-  async create(dto: CreatePostDto) {
-    // Look up the author from userId (404 if the user does not exist).
-    const user = await this.prisma.user.findUnique({ where: { id: dto.userId } });
+  async create(dto: CreatePostDto, userId: number) {
+    // userId comes from the verified JWT, never from the client request body.
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) {
-      throw new NotFoundException(`User ${dto.userId} not found`);
+      throw new NotFoundException(`User ${userId} not found`);
     }
 
     const created = await this.prisma.post.create({
       data: {
-        userId: dto.userId,
+        userId,
         title: dto.title,
         content: dto.content,
         category: dto.category,
@@ -96,8 +101,12 @@ export class PostsService {
     return formatPost(created);
   }
 
-  async update(id: number, dto: UpdatePostDto) {
-    await this.findOne(id);
+  async update(id: number, dto: UpdatePostDto, user: AuthUser) {
+    const post = await this.findOne(id);
+    // Only the author may edit their own post (not even a moderator).
+    if (post.userId !== user.id) {
+      throw new ForbiddenException('You can only edit your own posts');
+    }
 
     const updated = await this.prisma.post.update({
       where: { id },
@@ -113,8 +122,13 @@ export class PostsService {
     return formatPost(updated);
   }
 
-  async remove(id: number) {
-    await this.findOne(id);
+  async remove(id: number, user: AuthUser) {
+    const post = await this.findOne(id);
+    // The author or a moderator may delete a post.
+    if (post.userId !== user.id && user.role !== 'moderator') {
+      throw new ForbiddenException('You can only delete your own posts');
+    }
+
     await this.prisma.post.delete({ where: { id } });
   }
 }

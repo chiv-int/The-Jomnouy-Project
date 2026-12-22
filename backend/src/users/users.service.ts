@@ -8,6 +8,7 @@ import argon2 from 'argon2';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { ListUsersQuery } from './dto/list-users.query.js';
+import { ListBannedUsersQuery } from './dto/list-banned-users.query.js';
 import { UpdateMeDto } from './dto/update-me.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 
@@ -50,10 +51,24 @@ export class UsersService {
       });
     }
 
-    return this.prisma.user.findMany({
-      select: USER_PUBLIC_SELECT,
-      orderBy: { id: 'asc' },
-    });
+    const sortField = query._sort ?? 'id';
+    const sortOrder = query._order ?? 'asc';
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 10;
+    const skip = (page - 1) * pageSize;
+
+    // Run findMany and count in one transaction so items and total match the same snapshot.
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.user.findMany({
+        select: USER_PUBLIC_SELECT,
+        orderBy: [{ [sortField]: sortOrder }, { id: 'asc' }],
+        skip,
+        take: pageSize,
+      }),
+      this.prisma.user.count(),
+    ]);
+
+    return { items, total, page, pageSize };
   }
 
   async findOne(id: number) {
@@ -90,6 +105,96 @@ export class UsersService {
 
     // Current user's own username counts as available for them.
     return { available: !existing || existing.id === userId };
+  }
+
+  // Moderator-only paginated list of banned accounts (never returned on public /users endpoints).
+  async findBanned(query: ListBannedUsersQuery = {}) {
+    const where: Prisma.UserWhereInput = { isBanned: true };
+    const sortField = query._sort ?? 'bannedAt';
+    const sortOrder = query._order ?? 'desc';
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 10;
+    const skip = (page - 1) * pageSize;
+
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.user.findMany({
+        where,
+        select: {
+          id: true,
+          username: true,
+          displayName: true,
+          role: true,
+          banReason: true,
+          bannedAt: true,
+        },
+        orderBy: [{ [sortField]: sortOrder }, { id: 'asc' }],
+        skip,
+        take: pageSize,
+      }),
+      this.prisma.user.count({ where }),
+    ]);
+
+    return { items, total, page, pageSize };
+  }
+
+  async banUser(targetId: number, reason: string | undefined, actorId: number) {
+    if (targetId === actorId) {
+      throw new BadRequestException('You cannot ban your own account.');
+    }
+    const target = await this.prisma.user.findUnique({
+      where: { id: targetId },
+      select: { id: true, role: true },
+    });
+    if (!target) {
+      throw new NotFoundException(`User ${targetId} not found`);
+    }
+    if (target.role === 'moderator') {
+      throw new BadRequestException('Moderators cannot be banned.');
+    }
+    return this.prisma.user.update({
+      where: { id: targetId },
+      data: {
+        isBanned: true,
+        banReason: reason || 'Violated community rules',
+        bannedAt: new Date(),
+      },
+      select: {
+        id: true,
+        username: true,
+        displayName: true,
+        role: true,
+        isBanned: true,
+        banReason: true,
+        bannedAt: true,
+      },
+    });
+  }
+
+  async unbanUser(targetId: number) {
+    const target = await this.prisma.user.findUnique({
+      where: { id: targetId },
+      select: { id: true },
+    });
+    if (!target) {
+      throw new NotFoundException(`User ${targetId} not found`);
+    }
+    return this.prisma.user.update({
+      where: { id: targetId },
+      data: {
+        isBanned: false,
+        banReason: null,
+        bannedAt: null,
+      },
+      select: {
+        id: true,
+        username: true,
+        displayName: true,
+        role: true,
+        isBanned: true,
+        banReason: true,
+        bannedAt: true,
+      },
+    });
   }
 
   async updateMe(userId: number, dto: UpdateMeDto) {

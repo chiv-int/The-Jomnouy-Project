@@ -36,10 +36,13 @@ export class CommentsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async findAll(query: ListCommentsQuery) {
+    // Not paginated: a reply thread needs all comments of one post to walk parent links depth-first.
+    // Safety cap prevents unbounded memory use if a table ever grows very large.
     const comments = await this.prisma.comment.findMany({
       where: query.postId ? { postId: query.postId } : {},
       include: COMMENT_INCLUDE,
       orderBy: { id: 'asc' },
+      take: 500,
     });
 
     return comments.map(formatComment);

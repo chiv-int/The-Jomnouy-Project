@@ -52,6 +52,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
         return 'Not Found';
       case 409:
         return 'Conflict';
+      case 413:
+        return 'Payload Too Large';
       case 429:
         return 'Too Many Requests';
       default:

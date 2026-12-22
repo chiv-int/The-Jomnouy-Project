@@ -12,8 +12,15 @@ import { jwtOptions } from './jwt-options.js';
 @Global()
 @Module({
   imports: [
-    // Rate limit: 5 requests per minute (only on routes that use ThrottlerGuard).
-    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 5 }]),
+    // Rate limit: 5 requests per minute by default (configurable via AUTH_RATE_LIMIT for e2e tests).
+    ThrottlerModule.forRootAsync({
+      useFactory: () => [
+        {
+          ttl: 60_000,
+          limit: Number(process.env.AUTH_RATE_LIMIT ?? 5) || 5,
+        },
+      ],
+    }),
     JwtModule.registerAsync({
       useFactory: () => jwtOptions(),
     }),

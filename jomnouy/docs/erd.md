@@ -26,6 +26,9 @@ erDiagram
         string phone UK "Nullable unique phone (private: returned only by /users/me)"
         string passwordHash "argon2 password hash (never returned by API)"
         string role "member | moderator"
+        boolean isBanned "Default false (moderator ban flag)"
+        string banReason "Nullable ban reason"
+        string bannedAt "Nullable ISO timestamp"
     }
 
     Post {
@@ -34,7 +37,8 @@ erDiagram
         string title "Title (3-100 characters)"
         string content "Body description"
         string category "Question | Help | Rent | Sell"
-        boolean isClosed "Status flag for Help requests"
+        string imageUrl "Nullable /uploads/<uuid>.<ext> path"
+        boolean isClosed "Status flag for Help/Rent/Sell"
         string createdAt "ISO 8601 timestamp"
     }
 

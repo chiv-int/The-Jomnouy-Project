@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import SkeletonCard from '@/components/SkeletonCard.vue'
 import StatePanel from '@/components/StatePanel.vue'
+import { BASE_URL } from '@/api/http'
 import { usePostsStore } from '@/stores/posts'
 import { useSessionStore } from '@/stores/session'
 import { CATEGORIES } from '@/types'
 import type { Category } from '@/types'
+
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+const ALLOWED_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp']
 
 const route = useRoute()
 const router = useRouter()
@@ -20,18 +24,56 @@ const editPostId = computed(() => (isEditMode.value ? Number(route.params.id) : 
 const category = ref<Category | ''>('')
 const title = ref('')
 const content = ref('')
+const selectedFile = ref<File | null>(null)
+const previewUrl = ref<string | null>(null)
+const fileError = ref('')
+const existingImageUrl = ref<string | null>(null)
 const submitted = ref(false)
 const submitting = ref(false)
 const submitError = ref('')
 
+function clearSelectedFile() {
+  if (previewUrl.value) {
+    URL.revokeObjectURL(previewUrl.value)
+    previewUrl.value = null
+  }
+  selectedFile.value = null
+  fileError.value = ''
+}
+
+function onFileChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  clearSelectedFile()
+  if (!file) return
+  if (!ALLOWED_MIME_TYPES.includes(file.type)) {
+    fileError.value = 'Only PNG, JPEG, or WebP images are allowed.'
+    input.value = ''
+    return
+  }
+  if (file.size > MAX_IMAGE_BYTES) {
+    fileError.value = 'Image must be 5 MB or smaller.'
+    input.value = ''
+    return
+  }
+  selectedFile.value = file
+  previewUrl.value = URL.createObjectURL(file)
+}
+
+onUnmounted(() => {
+  clearSelectedFile()
+})
+
 async function loadPostForEdit() {
   submitted.value = false
   submitError.value = ''
+  clearSelectedFile()
 
   if (!isEditMode.value || editPostId.value === null) {
     category.value = ''
     title.value = ''
     content.value = ''
+    existingImageUrl.value = null
     return
   }
 
@@ -43,6 +85,7 @@ async function loadPostForEdit() {
     category.value = store.currentPost.category
     title.value = store.currentPost.title
     content.value = store.currentPost.content
+    existingImageUrl.value = store.currentPost.imageUrl ?? null
   }
 }
 
@@ -73,7 +116,7 @@ async function submit() {
   submitted.value = true
   submitError.value = ''
   const chosen = category.value
-  if (!isValid.value || chosen === '') return
+  if (!isValid.value || chosen === '' || fileError.value) return
 
   submitting.value = true
   try {
@@ -83,13 +126,19 @@ async function submit() {
         title: title.value.trim(),
         content: content.value.trim(),
       })
+      if (selectedFile.value) {
+        await store.uploadPostImage(editPostId.value, selectedFile.value)
+      }
       await router.push({ name: 'post-detail', params: { id: editPostId.value } })
     } else {
-      await store.addPost({
+      const created = await store.addPost({
         category: chosen,
         title: title.value.trim(),
         content: content.value.trim(),
       })
+      if (selectedFile.value) {
+        await store.uploadPostImage(created.id, selectedFile.value)
+      }
       await router.push({ name: 'home' })
     }
   } catch (e) {
@@ -157,39 +206,60 @@ async function submit() {
       </label>
       <p v-if="submitted && errors.content" class="error">{{ errors.content }}</p>
 
-      <!-- Option to input image for the post (file upload comes in M4) -->
+      <!-- Optional single image upload (PNG, JPEG, or WebP up to 5 MB) -->
       <div class="image-upload-section">
         <label for="post-image-input" class="image-upload-header">
           <span class="label-title">Image (optional)</span>
-          <span class="muted">Add a photo to showcase your item (upload wired in M4)</span>
+          <span class="muted">Attach a photo (PNG, JPEG, or WebP, max 5 MB)</span>
         </label>
         <div class="file-dropzone">
           <input
             id="post-image-input"
             type="file"
-            accept="image/*"
+            accept="image/png,image/jpeg,image/webp"
             class="file-input-native"
+            :disabled="submitting"
+            @change="onFileChange"
           />
           <div class="file-dropzone-ui">
-            <svg
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-              <circle cx="8.5" cy="8.5" r="1.5" />
-              <polyline points="21 15 16 10 5 21" />
-            </svg>
-            <span class="dropzone-text">Choose an image or drop it here</span>
-            <span class="dropzone-sub muted">1 picture · JPG or PNG · Up to 5 MB</span>
+            <img
+              v-if="previewUrl"
+              :src="previewUrl"
+              alt="Selected image preview"
+              class="upload-preview-img"
+            />
+            <img
+              v-else-if="existingImageUrl"
+              :src="`${BASE_URL}${existingImageUrl}`"
+              alt="Current post image"
+              class="upload-preview-img"
+            />
+            <template v-else>
+              <svg
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+                <circle cx="8.5" cy="8.5" r="1.5" />
+                <polyline points="21 15 16 10 5 21" />
+              </svg>
+              <span class="dropzone-text">Choose an image or drop it here</span>
+              <span class="dropzone-sub muted">1 picture · PNG, JPEG or WebP · Up to 5 MB</span>
+            </template>
           </div>
         </div>
+        <div v-if="selectedFile" class="row" style="justify-content: space-between; margin-top: 6px">
+          <span class="muted">{{ selectedFile.name }}</span>
+          <button type="button" class="btn btn-sm" @click="clearSelectedFile">Remove image</button>
+        </div>
+        <p v-if="fileError" class="error" role="alert">{{ fileError }}</p>
       </div>
 
       <p v-if="submitError" class="error" role="alert">{{ submitError }}</p>

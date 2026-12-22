@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import PostCard from '@/components/PostCard.vue'
+import PaginationControls from '@/components/PaginationControls.vue'
 import SkeletonCard from '@/components/SkeletonCard.vue'
 import StatePanel from '@/components/StatePanel.vue'
 import { usePostsStore } from '@/stores/posts'
@@ -17,10 +18,9 @@ const session = useSessionStore()
 const { activePinnedAnnouncement } = storeToRefs(reportsStore)
 const { currentUser } = storeToRefs(session)
 const route = useRoute()
+const router = useRouter()
 
-const sortOrder = ref<'desc' | 'asc'>('desc')
-
-// Read the category from the route query instead of local state
+// Read category, search query, sort order, and page number from the URL so links, reloads, and Back preserve them.
 const category = computed<Category | 'All'>(() => {
   const cat = route.query.category
   if (typeof cat === 'string' && (CATEGORIES as readonly string[]).includes(cat)) {
@@ -29,10 +29,49 @@ const category = computed<Category | 'All'>(() => {
   return 'All'
 })
 const query = computed(() => (typeof route.query.q === 'string' ? route.query.q : ''))
+const sortParam = computed<'newest' | 'oldest'>(() =>
+  route.query.sort === 'oldest' ? 'oldest' : 'newest',
+)
+const sortOrder = computed<'desc' | 'asc'>(() =>
+  sortParam.value === 'oldest' ? 'asc' : 'desc',
+)
+const currentPage = computed(() => {
+  const raw = Number(route.query.page)
+  return Number.isInteger(raw) && raw >= 1 ? raw : 1
+})
+
+function buildQuery(nextPage: number, nextSort: 'newest' | 'oldest'): Record<string, string> {
+  const nextQuery: Record<string, string> = {}
+  if (category.value !== 'All') nextQuery.category = category.value
+  if (query.value) nextQuery.q = query.value
+  if (nextSort === 'oldest') nextQuery.sort = 'oldest'
+  else if (route.query.sort === 'newest') nextQuery.sort = 'newest'
+  if (nextPage > 1) nextQuery.page = String(nextPage)
+  return nextQuery
+}
 
 function load() {
-  void store.loadPosts({ category: category.value, q: query.value, order: sortOrder.value })
+  void store.loadPosts({
+    category: category.value,
+    q: query.value,
+    order: sortOrder.value,
+    page: currentPage.value,
+    pageSize: 10,
+  })
   void store.searchPeople(query.value)
+}
+
+function onSortChange(event: Event) {
+  const raw = (event.target as HTMLSelectElement).value
+  const nextSort: 'newest' | 'oldest' = raw === 'oldest' ? 'oldest' : 'newest'
+  // Changing sort resets page back to 1.
+  const nextQuery = buildQuery(1, nextSort)
+  nextQuery.sort = nextSort
+  void router.push({ name: 'home', query: nextQuery })
+}
+
+function goToPage(nextPage: number) {
+  void router.push({ name: 'home', query: buildQuery(nextPage, sortParam.value) })
 }
 
 // Keep pin button states synced with the logged-in user (clear pins when logged out).
@@ -48,8 +87,8 @@ watch(
   { immediate: true },
 )
 
-// Load when the page opens, and again whenever category, search, or sort changes.
-watch([category, query, sortOrder], load, { immediate: true })
+// Load when the page opens, and again whenever category, search, sort, or page changes.
+watch([category, query, sortOrder, currentPage], load, { immediate: true })
 </script>
 
 <template>
@@ -72,9 +111,14 @@ watch([category, query, sortOrder], load, { immediate: true })
 
         <label class="sort-control">
           <span class="sr-only">Sort posts</span>
-          <select v-model="sortOrder" class="sort-select" aria-label="Sort posts">
-            <option value="desc">Newest first</option>
-            <option value="asc">Oldest first</option>
+          <select
+            :value="sortParam"
+            class="sort-select"
+            aria-label="Sort posts"
+            @change="onSortChange"
+          >
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
           </select>
         </label>
       </div>
@@ -126,14 +170,25 @@ watch([category, query, sortOrder], load, { immediate: true })
       />
 
       <!-- Normal state: current user's pinned posts first (most recently pinned first), then normal order -->
-      <div v-else class="post-feed">
-        <PostCard
-          v-for="post in store.orderedPosts"
-          :key="post.id"
-          :post="post"
-          show-pinned-badge
+      <template v-else>
+        <div class="post-feed">
+          <PostCard
+            v-for="post in store.orderedPosts"
+            :key="post.id"
+            :post="post"
+            show-pinned-badge
+          />
+        </div>
+
+        <PaginationControls
+          :page="store.page"
+          :total-pages="store.totalPages"
+          :total="store.total"
+          item-label="posts"
+          aria-label="Posts pagination"
+          @change="goToPage"
         />
-      </div>
+      </template>
     </main>
 
     <aside class="right-col stack">

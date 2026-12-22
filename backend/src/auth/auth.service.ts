@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -68,6 +69,10 @@ export class AuthService {
     // use the error to find out which emails have an account.
     if (!user || !(await this.passwordMatches(user.passwordHash, dto.password))) {
       throw new UnauthorizedException('Invalid email or password');
+    }
+
+    if (user.isBanned) {
+      throw new ForbiddenException('Your account has been banned.');
     }
 
     const payload: JwtPayload = {

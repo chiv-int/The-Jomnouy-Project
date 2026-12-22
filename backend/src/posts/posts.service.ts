@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -9,6 +10,11 @@ import { UpdatePostDto } from './dto/update-post.dto.js';
 import { ListPostsQuery } from './dto/list-posts.query.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { AuthUser } from '../auth/auth-user.js';
+import {
+  deleteImageFile,
+  detectAllowedImageExtension,
+  saveImageFile,
+} from './image-storage.js';
 
 const AUTHOR_INCLUDE = {
   user: {
@@ -58,14 +64,29 @@ export class PostsService {
 
     const sortField = query._sort ?? 'id';
     const sortOrder = query._order ?? 'desc';
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 10;
+    const skip = (page - 1) * pageSize;
 
-    const posts = await this.prisma.post.findMany({
-      where,
-      include: AUTHOR_INCLUDE,
-      orderBy: { [sortField]: sortOrder },
-    });
+    // Run findMany and count in one transaction so items and total match the same snapshot.
+    // Adding { id: 'asc' } keeps page order deterministic when two rows tie on the sort field.
+    const [posts, total] = await this.prisma.$transaction([
+      this.prisma.post.findMany({
+        where,
+        include: AUTHOR_INCLUDE,
+        orderBy: [{ [sortField]: sortOrder }, { id: 'asc' }],
+        skip,
+        take: pageSize,
+      }),
+      this.prisma.post.count({ where }),
+    ]);
 
-    return posts.map(formatPost);
+    return {
+      items: posts.map(formatPost),
+      total,
+      page,
+      pageSize,
+    };
   }
 
   async findOne(id: number) {
@@ -122,6 +143,37 @@ export class PostsService {
     return formatPost(updated);
   }
 
+  async setImage(
+    id: number,
+    file: Express.Multer.File | undefined,
+    user: AuthUser,
+  ) {
+    const post = await this.findOne(id);
+    if (post.userId !== user.id) {
+      throw new ForbiddenException('You can only upload images to your own posts');
+    }
+
+    if (!file || !file.buffer) {
+      throw new BadRequestException('Image file is required');
+    }
+
+    // Validate real file bytes (not filename or Content-Type header).
+    const ext = await detectAllowedImageExtension(file.buffer);
+    if (!ext) {
+      throw new BadRequestException('Only PNG, JPEG, and WebP images are allowed');
+    }
+
+    const imageUrl = saveImageFile(file.buffer, ext);
+    const updated = await this.prisma.post.update({
+      where: { id },
+      data: { imageUrl },
+      include: AUTHOR_INCLUDE,
+    });
+
+    deleteImageFile(post.imageUrl);
+    return formatPost(updated);
+  }
+
   async remove(id: number, user: AuthUser) {
     const post = await this.findOne(id);
     // The author or a moderator may delete a post.
@@ -130,5 +182,6 @@ export class PostsService {
     }
 
     await this.prisma.post.delete({ where: { id } });
+    deleteImageFile(post.imageUrl);
   }
 }

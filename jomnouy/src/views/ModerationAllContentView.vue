@@ -23,6 +23,7 @@ interface ContentRow {
   type: 'Post' | 'Comment'
   postId: number
   preview: string
+  authorId: number
   authorDisplayName: string
   authorUsername: string
   category: Category | 'Comment'
@@ -32,7 +33,7 @@ interface ContentRow {
 function load() {
   feedback.value = ''
   actionError.value = ''
-  void store.loadReports()
+  void store.loadReports({ pageSize: 50 })
 }
 
 onMounted(load)
@@ -48,6 +49,7 @@ const allRows = computed<ContentRow[]>(() => {
     type: 'Post',
     postId: post.id,
     preview: post.title,
+    authorId: post.userId,
     authorDisplayName: post.author.displayName,
     authorUsername: post.author.username,
     category: post.category,
@@ -60,6 +62,7 @@ const allRows = computed<ContentRow[]>(() => {
     type: 'Comment',
     postId: comment.postId,
     preview: comment.content,
+    authorId: comment.userId,
     authorDisplayName: comment.author.displayName,
     authorUsername: comment.author.username,
     category: postCategoryById.get(comment.postId) ?? 'Comment',
@@ -107,12 +110,21 @@ async function handleDelete(row: ContentRow) {
   }
 }
 
-function handleBanAuthor(row: ContentRow) {
-  store.banUser(
-    row.authorDisplayName,
-    `Content moderation on ${row.type.toLowerCase()} #${row.id}`,
-  )
-  feedback.value = `${row.authorDisplayName} added to Banned users (UI preview).`
+async function handleBanAuthor(row: ContentRow) {
+  busyKey.value = row.key
+  actionError.value = ''
+  feedback.value = ''
+  try {
+    await store.banUser(
+      row.authorId,
+      `Content moderation on ${row.type.toLowerCase()} #${row.id}`,
+    )
+    feedback.value = `${row.authorDisplayName} has been banned.`
+  } catch (e) {
+    actionError.value = e instanceof Error ? e.message : 'Could not ban author.'
+  } finally {
+    busyKey.value = null
+  }
 }
 </script>
 

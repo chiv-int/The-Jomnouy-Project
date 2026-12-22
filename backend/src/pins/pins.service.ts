@@ -1,9 +1,11 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreatePinDto } from './dto/create-pin.dto.js';
 import { ListPinsQuery } from './dto/list-pins.query.js';
@@ -14,6 +16,8 @@ export class PinsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async findAll(query: ListPinsQuery) {
+    // Not paginated: pinned-first board ordering needs all of one user's pins at once.
+    // Safety cap prevents unbounded responses if a user pins hundreds of posts.
     return this.prisma.pin.findMany({
       where: query.userId ? { userId: query.userId } : {},
       select: {
@@ -22,6 +26,7 @@ export class PinsService {
         postId: true,
       },
       orderBy: { id: 'asc' },
+      take: 500,
     });
   }
 
@@ -54,17 +59,30 @@ export class PinsService {
       );
     }
 
-    return this.prisma.pin.create({
-      data: {
-        userId,
-        postId: dto.postId,
-      },
-      select: {
-        id: true,
-        userId: true,
-        postId: true,
-      },
-    });
+    try {
+      return await this.prisma.pin.create({
+        data: {
+          userId,
+          postId: dto.postId,
+        },
+        select: {
+          id: true,
+          userId: true,
+          postId: true,
+        },
+      });
+    } catch (error) {
+      // Catch concurrent unique-constraint races so two simultaneous pin requests never return 500.
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException(
+          `Post ${dto.postId} is already pinned by user ${userId}`,
+        );
+      }
+      throw error;
+    }
   }
 
   async remove(id: number, user: AuthUser) {

@@ -24,6 +24,10 @@ export class ApiError extends Error {
 
 export async function http<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers)
+  // Never force Content-Type: application/json for FormData; the browser sets the multipart boundary.
+  if (init?.body instanceof FormData) {
+    headers.delete('Content-Type')
+  }
   const sentToken = authToken
   if (sentToken && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${sentToken}`)

@@ -69,3 +69,19 @@ The JWT is stored in `localStorage` under the key `jomnouy-token` in `src/stores
 - **What it protects against (CSRF):** Because the browser never automatically attaches `localStorage` values to cross-site requests the way it sends cookies, another malicious website cannot trick the browser into submitting authenticated requests on the user's behalf.
 - **What it exposes (XSS):** Any JavaScript running on the page can read `localStorage`. If an attacker ever injected a script via Cross-Site Scripting (XSS), they could steal the token until it expires (1 hour). To limit that risk, Vue automatically escapes user text in templates, we never render user content with `v-html`, and the backend sets security headers with `helmet()`.
 - **Alternative trade-off:** Moving the token into an `HttpOnly` cookie would hide it from JavaScript (protecting against XSS token theft), but would require CSRF protection (`SameSite` cookie attributes or CSRF tokens).
+
+---
+
+## M4 Feature complete (week 12)
+
+- [x] Every MVP user story works end to end (categories, open/close status, edit/delete own content, moderation reports + ban/unban users, single-image upload on posts, pinned posts)
+- [x] Stretch feature implemented (search, category filter, server-side pagination `{ items, total, page, pageSize }`, and post image upload)
+- [x] Unit tests for core services (`backend`: 68 tests), real-DB Supertest E2E tests (`backend`: 9 tests), Vue component tests (`jomnouy`: 10 tests), and Playwright browser E2E suite (`e2e/`: 7 tests including 2 auth setups)
+- [x] Swagger documentation available at `http://localhost:3000/docs` (with Bearer auth)
+- [x] `.env` startup validation (`@nestjs/config`), concise request logger (no bodies/tokens), and global Prisma exception filter (`P2002` → `409`, `P2025` → `404`, `P2003` → `409`)
+
+### Explain: Pick one test. What bug would it catch?
+
+In `backend/src/posts/posts.service.spec.ts`, the test **"rejects a fake PNG image (text bytes) with 400"** passes a file named `photo.png` with `mimetype: 'image/png'`, but its buffer contains plain text (`"this is not a real image"`).
+
+It catches the bug where an upload endpoint trusts the client's filename extension or `Content-Type` header instead of checking the real file magic bytes via `file-type`. Without that check, an attacker could rename an HTML or script file to `.png` and upload it to `/uploads/`.

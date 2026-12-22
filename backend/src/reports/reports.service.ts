@@ -22,11 +22,22 @@ export class ReportsService {
 
     const sortField = query._sort ?? 'id';
     const sortOrder = query._order ?? 'desc';
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 10;
+    const skip = (page - 1) * pageSize;
 
-    return this.prisma.report.findMany({
-      where,
-      orderBy: { [sortField]: sortOrder },
-    });
+    // Run findMany and count in one transaction so items and total match the same snapshot.
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.report.findMany({
+        where,
+        orderBy: [{ [sortField]: sortOrder }, { id: 'asc' }],
+        skip,
+        take: pageSize,
+      }),
+      this.prisma.report.count({ where }),
+    ]);
+
+    return { items, total, page, pageSize };
   }
 
   async findOne(id: number) {

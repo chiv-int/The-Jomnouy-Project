@@ -25,10 +25,10 @@ export const useProfileStore = defineStore('profile', () => {
     error.value = null
     user.value = null
     try {
-      const [profileUser, userPins, userPosts, allComments] = await Promise.all([
+      const [profileUser, userPins, userPostsPage, allComments] = await Promise.all([
         usersApi.get(userId),
         pinsApi.listForUser(userId),
-        postsApi.list({ userId }),
+        postsApi.list({ userId, pageSize: 50 }),
         commentsApi.listAll(),
       ])
       const loadedPinnedPosts = await postsApi.listByIds(userPins.map((pin) => pin.postId))
@@ -42,7 +42,7 @@ export const useProfileStore = defineStore('profile', () => {
       if (requestId === latestProfileRequestId) {
         user.value = profileUser
         pins.value = userPins
-        posts.value = userPosts
+        posts.value = userPostsPage.items
         pinnedPosts.value = loadedPinnedPosts
         commentCount.value = allComments.filter((c) => c.userId === userId).length
       }

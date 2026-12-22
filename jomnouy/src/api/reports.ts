@@ -1,11 +1,24 @@
 import { http } from '@/api/http'
-import type { NewReport, Report, ReportStatus } from '@/types'
+import type { NewReport, PageResult, Report, ReportStatus } from '@/types'
+
+export interface ReportFilters {
+  status?: ReportStatus
+  page?: number
+  pageSize?: number
+  sort?: 'id' | 'createdAt' | 'status'
+  order?: 'asc' | 'desc'
+}
 
 export const reportsApi = {
-  list(status?: ReportStatus): Promise<Report[]> {
-    const params = new URLSearchParams({ _sort: 'id', _order: 'desc' })
-    if (status) params.set('status', status)
-    return http<Report[]>(`/reports?${params.toString()}`)
+  list(filters: ReportFilters = {}): Promise<PageResult<Report>> {
+    const params = new URLSearchParams({
+      _sort: filters.sort ?? 'id',
+      _order: filters.order ?? 'desc',
+    })
+    if (filters.status) params.set('status', filters.status)
+    if (filters.page) params.set('page', String(filters.page))
+    if (filters.pageSize) params.set('pageSize', String(filters.pageSize))
+    return http<PageResult<Report>>(`/reports?${params.toString()}`)
   },
 
   create(data: NewReport): Promise<Report> {

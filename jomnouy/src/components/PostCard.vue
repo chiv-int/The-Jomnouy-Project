@@ -5,6 +5,7 @@ import SharePostButton from '@/components/SharePostButton.vue'
 import EditPostModal from '@/components/EditPostModal.vue'
 import ConfirmDeleteModal from '@/components/ConfirmDeleteModal.vue'
 import ReportModal from '@/components/ReportModal.vue'
+import { BASE_URL } from '@/api/http'
 import { usePostsStore } from '@/stores/posts'
 import { useSessionStore } from '@/stores/session'
 import type { Pin, Post } from '@/types'
@@ -106,7 +107,13 @@ async function confirmDelete() {
 
 <template>
   <article class="feed-post-card" :class="{ 'post-no-image': post.category === 'Question' }">
-    <div v-if="post.category !== 'Question'" class="thumb ph">Image</div>
+    <img
+      v-if="post.imageUrl"
+      :src="`${BASE_URL}${post.imageUrl}`"
+      :alt="post.title"
+      class="thumb post-thumb-img"
+    />
+    <div v-else-if="post.category !== 'Question'" class="thumb ph">Image</div>
     <div class="card-body">
       <div class="card-top-row">
         <div class="row post-meta">

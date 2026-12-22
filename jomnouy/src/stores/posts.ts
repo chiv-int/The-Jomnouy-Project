@@ -11,12 +11,17 @@ import type { NewPost, NewReport, Pin, Post, PostComment, UpdatePost, User } fro
 // Data that comes from the server and is shared between pages lives here.
 export const usePostsStore = defineStore('posts', () => {
   const posts = ref<Post[]>([])
+  const total = ref(0)
+  const page = ref(1)
+  const pageSize = ref(10)
   const matchingUsers = ref<User[]>([])
   const currentPost = ref<Post | null>(null)
   const comments = ref<PostComment[]>([])
   const myPins = ref<Pin[]>([])
   const loading = ref(false)
   const error = ref<string | null>(null)
+
+  const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
 
   // Wraps every request: loading on, clear old error, run, catch errors, loading off.
   async function run(task: () => Promise<void>) {
@@ -65,9 +70,12 @@ export const usePostsStore = defineStore('posts', () => {
   function loadPosts(filters: PostFilters = {}) {
     const requestId = ++latestPostsRequestId
     return run(async () => {
-      const list = await postsApi.list(filters)
+      const result = await postsApi.list(filters)
       if (requestId === latestPostsRequestId) {
-        posts.value = list
+        posts.value = result.items
+        total.value = result.total
+        page.value = result.page
+        pageSize.value = result.pageSize
       }
     })
   }
@@ -157,7 +165,16 @@ export const usePostsStore = defineStore('posts', () => {
   async function addPost(data: NewPost) {
     const created = await postsApi.create(data)
     posts.value.unshift(created)
+    total.value += 1
     return created
+  }
+
+  async function uploadPostImage(id: number, file: File) {
+    const updated = await postsApi.uploadImage(id, file)
+    const idx = posts.value.findIndex((p) => p.id === id)
+    if (idx !== -1) posts.value[idx] = updated
+    if (currentPost.value?.id === id) currentPost.value = updated
+    return updated
   }
 
   async function updatePost(id: number, data: UpdatePost) {
@@ -208,6 +225,10 @@ export const usePostsStore = defineStore('posts', () => {
 
   return {
     posts,
+    total,
+    page,
+    pageSize,
+    totalPages,
     orderedPosts,
     matchingUsers,
     currentPost,
@@ -225,6 +246,7 @@ export const usePostsStore = defineStore('posts', () => {
     removePinLocal,
     getCommentCount,
     addPost,
+    uploadPostImage,
     updatePost,
     deletePost,
     addComment,

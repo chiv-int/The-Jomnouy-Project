@@ -8,5 +8,13 @@ export default defineConfig({
     globals: true,
     root: './',
     include: ['**/*.spec.ts'],
+    coverage: {
+      thresholds: {
+        'src/*/*.service.ts': {
+          lines: 90,
+        },
+      },
+      exclude: ['src/prisma/prisma.service.ts'],
+    },
   },
 });

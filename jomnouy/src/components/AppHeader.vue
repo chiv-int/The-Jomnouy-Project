@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import AccountMenu from '@/components/AccountMenu.vue'
@@ -20,13 +20,42 @@ const { currentUser, isLoggedIn, isModerator } = storeToRefs(session)
 
 // Local state: only the header cares about what is typed in the search box.
 const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
+let searchTimer: ReturnType<typeof setTimeout> | null = null
+
+function pushSearchQuery(raw: string) {
+  const q = raw.trim()
+  const nextQuery: Record<string, string> = {}
+  if (typeof route.query.category === 'string' && route.query.category) {
+    nextQuery.category = route.query.category
+  }
+  if (q) nextQuery.q = q
+  void router.push({ name: 'home', query: nextQuery })
+}
 
 watch(
   () => route.query.q,
   (q) => {
-    search.value = typeof q === 'string' ? q : ''
+    const incoming = typeof q === 'string' ? q : ''
+    if (incoming !== search.value.trim()) {
+      search.value = incoming
+    }
   },
 )
+
+// Debounce typing by 300ms so we don't fire an API request on every keystroke.
+watch(search, (value) => {
+  if (searchTimer !== null) clearTimeout(searchTimer)
+  const routeQ = typeof route.query.q === 'string' ? route.query.q : ''
+  if (value.trim() === routeQ) return
+  if (route.name !== 'home') return
+  searchTimer = setTimeout(() => {
+    pushSearchQuery(value)
+  }, 300)
+})
+
+onUnmounted(() => {
+  if (searchTimer !== null) clearTimeout(searchTimer)
+})
 
 // If the session expires while on a protected route, leave that page.
 watch([isLoggedIn, isModerator], ([loggedIn, allowed]) => {
@@ -38,8 +67,8 @@ watch([isLoggedIn, isModerator], ([loggedIn, allowed]) => {
 })
 
 function submitSearch() {
-  const q = search.value.trim()
-  void router.push({ name: 'home', query: q ? { q } : {} })
+  if (searchTimer !== null) clearTimeout(searchTimer)
+  pushSearchQuery(search.value)
 }
 </script>
 

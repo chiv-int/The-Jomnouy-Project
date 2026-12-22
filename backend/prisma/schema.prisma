@@ -38,6 +38,9 @@ model User {
   // Optional unique phone number (private: returned only by GET/PATCH /users/me).
   phone        String?   @unique @db.VarChar(20)
   role         Role      @default(member)
+  isBanned     Boolean   @default(false)
+  banReason    String?   @db.VarChar(255)
+  bannedAt     DateTime?
   posts        Post[]
   comments     Comment[]
   reports      Report[]
@@ -51,6 +54,7 @@ model Post {
   title     String    @db.VarChar(100)
   content   String    @db.Text
   category  Category
+  imageUrl  String?   @db.VarChar(255)
   isClosed  Boolean   @default(false)
   createdAt DateTime  @default(now())
   comments  Comment[]

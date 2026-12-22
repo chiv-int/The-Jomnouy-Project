@@ -16,31 +16,36 @@ import type {
 
 export const useReportsStore = defineStore('reports', () => {
   const reports = ref<Report[]>([])
+  const reportsTotal = ref(0)
+  const reportsPage = ref(1)
+  const reportsPageSize = ref(10)
+
+  const pendingTotal = ref(0)
+  const resolvedTotal = ref(0)
+  const dismissedTotal = ref(0)
+
   const allPosts = ref<Post[]>([])
+  const allPostsTotal = ref(0)
   const allComments = ref<PostComment[]>([])
   const users = ref<User[]>([])
+
+  const bannedUsers = ref<BannedUserRecord[]>([])
+  const bannedTotal = ref(0)
+  const bannedPage = ref(1)
+  const bannedPageSize = ref(10)
+
   const loading = ref(false)
   const error = ref<string | null>(null)
 
-  // UI-ready placeholders until M3 adds auth/ban fields and announcements table.
-  const bannedUsers = ref<BannedUserRecord[]>([
-    {
-      id: 101,
-      name: 'Sovan Heng',
-      email: 'sovan.h@email.com',
-      reason: 'Repeated spam links',
-      reportsCount: 6,
-      bannedAt: '2026-10-22T09:00:00.000Z',
-    },
-    {
-      id: 102,
-      name: 'Maly Touch',
-      email: 'maly.t@email.com',
-      reason: 'Harassment in comments',
-      reportsCount: 4,
-      bannedAt: '2026-10-24T14:30:00.000Z',
-    },
-  ])
+  let latestReportsRequestId = 0
+  let latestBannedRequestId = 0
+
+  const reportsTotalPages = computed(() =>
+    Math.max(1, Math.ceil(reportsTotal.value / reportsPageSize.value)),
+  )
+  const bannedTotalPages = computed(() =>
+    Math.max(1, Math.ceil(bannedTotal.value / bannedPageSize.value)),
+  )
 
   const announcements = ref<Announcement[]>([
     {
@@ -63,46 +68,86 @@ export const useReportsStore = defineStore('reports', () => {
     },
   ])
 
-  let nextBannedId = 200
   let nextAnnouncementId = 10
 
   const activePinnedAnnouncement = computed<Announcement | null>(
     () => announcements.value.find((a) => a.isPinned) ?? announcements.value[0] ?? null,
   )
 
-  const pendingCount = computed(
-    () => reports.value.filter((r) => r.status === 'pending').length,
-  )
-  const resolvedCount = computed(
-    () => reports.value.filter((r) => r.status === 'resolved').length,
-  )
-  const dismissedCount = computed(
-    () => reports.value.filter((r) => r.status === 'dismissed').length,
-  )
+  const pendingCount = computed(() => pendingTotal.value)
+  const resolvedCount = computed(() => resolvedTotal.value)
+  const dismissedCount = computed(() => dismissedTotal.value)
 
-  async function loadReports() {
+  async function loadReports(options: {
+    status?: ReportStatus
+    page?: number
+    pageSize?: number
+  } = {}) {
+    const requestId = ++latestReportsRequestId
     loading.value = true
     error.value = null
     try {
-      const [loadedReports, loadedPosts, loadedComments, loadedUsers] = await Promise.all([
-        reportsApi.list(),
-        postsApi.list(),
+      const [
+        loadedReportsPage,
+        pendingPage,
+        resolvedPage,
+        dismissedPage,
+        loadedPostsPage,
+        loadedComments,
+        loadedUsersPage,
+        loadedBannedPage,
+      ] = await Promise.all([
+        reportsApi.list({
+          status: options.status,
+          page: options.page ?? 1,
+          pageSize: options.pageSize ?? 10,
+        }),
+        reportsApi.list({ status: 'pending', pageSize: 1 }),
+        reportsApi.list({ status: 'resolved', pageSize: 1 }),
+        reportsApi.list({ status: 'dismissed', pageSize: 1 }),
+        postsApi.list({ pageSize: 50 }),
         commentsApi.listAll(),
-        usersApi.list(),
+        usersApi.list({ pageSize: 50 }),
+        usersApi.listBanned({ pageSize: 1 }),
       ])
-      reports.value = loadedReports
-      allPosts.value = loadedPosts
+      if (requestId !== latestReportsRequestId) return
+
+      reports.value = loadedReportsPage.items
+      reportsTotal.value = loadedReportsPage.total
+      reportsPage.value = loadedReportsPage.page
+      reportsPageSize.value = loadedReportsPage.pageSize
+
+      pendingTotal.value = pendingPage.total
+      resolvedTotal.value = resolvedPage.total
+      dismissedTotal.value = dismissedPage.total
+
+      allPosts.value = loadedPostsPage.items
+      allPostsTotal.value = loadedPostsPage.total
       allComments.value = loadedComments
-      users.value = loadedUsers
+      users.value = loadedUsersPage.items
+      bannedTotal.value = loadedBannedPage.total
     } catch (e) {
-      error.value = e instanceof Error ? e.message : 'Something went wrong'
+      if (requestId === latestReportsRequestId) {
+        error.value = e instanceof Error ? e.message : 'Something went wrong'
+      }
     } finally {
-      loading.value = false
+      if (requestId === latestReportsRequestId) {
+        loading.value = false
+      }
     }
   }
 
   async function setReportStatus(reportId: number, status: ReportStatus) {
     const updated = await reportsApi.updateStatus(reportId, status)
+    const previous = reports.value.find((r) => r.id === reportId)
+    if (previous && previous.status !== status) {
+      if (previous.status === 'pending') pendingTotal.value = Math.max(0, pendingTotal.value - 1)
+      if (previous.status === 'resolved') resolvedTotal.value = Math.max(0, resolvedTotal.value - 1)
+      if (previous.status === 'dismissed') dismissedTotal.value = Math.max(0, dismissedTotal.value - 1)
+      if (status === 'pending') pendingTotal.value += 1
+      if (status === 'resolved') resolvedTotal.value += 1
+      if (status === 'dismissed') dismissedTotal.value += 1
+    }
     const idx = reports.value.findIndex((r) => r.id === reportId)
     if (idx !== -1) reports.value[idx] = updated
     return updated
@@ -111,16 +156,12 @@ export const useReportsStore = defineStore('reports', () => {
   async function deleteReportedContent(report: Report) {
     if (report.postId !== null) {
       await postsApi.remove(report.postId)
-      allPosts.value = allPosts.value.filter((p) => p.id !== report.postId)
-      allComments.value = allComments.value.filter((c) => c.postId !== report.postId)
-      // Deleting a post cascades its reports in PostgreSQL, so reload fresh state.
-      await loadReports()
+      await loadReports({ page: reportsPage.value, pageSize: reportsPageSize.value })
       return
     }
     if (report.commentId !== null) {
       await commentsApi.remove(report.commentId)
-      allComments.value = allComments.value.filter((c) => c.id !== report.commentId)
-      await loadReports()
+      await loadReports({ page: reportsPage.value, pageSize: reportsPageSize.value })
     }
   }
 
@@ -137,24 +178,45 @@ export const useReportsStore = defineStore('reports', () => {
     reports.value = reports.value.filter((r) => r.commentId !== commentId)
   }
 
-  // UI-only placeholder actions until M3 adds user ban endpoints.
-  function banUser(name: string, reason: string) {
-    const alreadyBanned = bannedUsers.value.some(
-      (u) => u.name.toLowerCase() === name.toLowerCase(),
-    )
-    if (alreadyBanned) return
-    bannedUsers.value.unshift({
-      id: ++nextBannedId,
-      name,
-      email: `${name.toLowerCase().replace(/\s+/g, '.')}@jomnouy.local`,
-      reason: reason || 'Violated community rules',
-      reportsCount: 1,
-      bannedAt: new Date().toISOString(),
-    })
+  async function loadBannedUsers(options: { page?: number; pageSize?: number } = {}) {
+    const requestId = ++latestBannedRequestId
+    loading.value = true
+    error.value = null
+    try {
+      const result = await usersApi.listBanned({
+        page: options.page ?? 1,
+        pageSize: options.pageSize ?? 10,
+      })
+      if (requestId !== latestBannedRequestId) return
+
+      bannedUsers.value = result.items
+      bannedTotal.value = result.total
+      bannedPage.value = result.page
+      bannedPageSize.value = result.pageSize
+    } catch (e) {
+      if (requestId === latestBannedRequestId) {
+        error.value = e instanceof Error ? e.message : 'Could not load banned users.'
+      }
+    } finally {
+      if (requestId === latestBannedRequestId) {
+        loading.value = false
+      }
+    }
   }
 
-  function unbanUser(id: number) {
+  async function banUser(userId: number, reason: string) {
+    const banned = await usersApi.ban(userId, reason)
+    if (!bannedUsers.value.some((u) => u.id === banned.id)) {
+      bannedUsers.value.unshift(banned)
+      bannedTotal.value += 1
+    }
+    return banned
+  }
+
+  async function unbanUser(id: number) {
+    await usersApi.unban(id)
     bannedUsers.value = bannedUsers.value.filter((u) => u.id !== id)
+    bannedTotal.value = Math.max(0, bannedTotal.value - 1)
   }
 
   // UI-only placeholder actions for announcements (nice-to-have).
@@ -208,10 +270,19 @@ export const useReportsStore = defineStore('reports', () => {
 
   return {
     reports,
+    reportsTotal,
+    reportsPage,
+    reportsPageSize,
+    reportsTotalPages,
     allPosts,
+    allPostsTotal,
     allComments,
     users,
     bannedUsers,
+    bannedTotal,
+    bannedPage,
+    bannedPageSize,
+    bannedTotalPages,
     announcements,
     activePinnedAnnouncement,
     pendingCount,
@@ -220,6 +291,7 @@ export const useReportsStore = defineStore('reports', () => {
     loading,
     error,
     loadReports,
+    loadBannedUsers,
     setReportStatus,
     deleteReportedContent,
     deletePost,

@@ -104,24 +104,28 @@ Built from the `User` relation via `userId` (no stored `authorName` column):
 | `PATCH` | `/users/me` | Logged-in user (self only) | `{ displayName?, username?, phone? }` | `200 OK` (`{ id, username, displayName, role, phone }`) | `400` (empty body / validation), `401`, `409` (username or phone taken) |
 | `PATCH` | `/users/me/password` | Logged-in user (self only) | `{ currentPassword, newPassword }` | `204 No Content` | `400` (wrong current password / same password / weak new password), `401` |
 | `GET` | `/users/username-available?username=` | Logged-in user (self only) | None | `200 OK` (`{ available: boolean }`) | `400` (bad username format), `401` |
-| `GET` | `/users` (optional `?q=`) | Anyone | None | `200 OK` (PublicUser[], max 10 when `?q=` is set; never includes `phone`/`email`) | None |
+| `GET` | `/users/banned` | Moderator only | Query: `_sort?` (`id\|bannedAt\|username`), `_order?`, `page?` (default 1), `pageSize?` (1–50, default 10) | `200 OK` (`{ items: BannedUser[], total, page, pageSize }`) | `400` (bad query), `401`, `403` |
+| `PATCH` | `/users/:id/ban` | Moderator only | `{ reason? }` | `200 OK` (BannedUser) | `400` (self/mod), `401`, `403`, `404` |
+| `PATCH` | `/users/:id/unban` | Moderator only | None | `200 OK` (BannedUser) | `400`, `401`, `403`, `404` |
+| `GET` | `/users` | Anyone | Query: `q?` (search mode, max 10) OR `_sort?` (`id\|username\|displayName`), `_order?`, `page?` (default 1), `pageSize?` (1–50, default 10) | `200 OK` (`PublicUser[]` when `?q=` is set; `{ items: PublicUser[], total, page, pageSize }` otherwise; never includes `phone`/`email`) | `400` (bad query params / disallowed `_sort`) |
 | `GET` | `/users/:id` | Anyone | None | `200 OK` (PublicUser) | `400` (bad ID), `404` (not found) |
-| `GET` | `/posts` | Anyone | None | `200 OK` (Post[]) | `400` (bad query params) |
+| `GET` | `/posts` | Anyone | Query: `category?`, `q?`, `userId?`, `id?`, `_sort?` (`id\|createdAt\|title`), `_order?`, `page?` (default 1), `pageSize?` (1–50, default 10) | `200 OK` (`{ items: Post[], total, page, pageSize }`) | `400` (bad query params / disallowed `_sort`) |
 | `GET` | `/posts/:id` | Anyone | None | `200 OK` (Post) | `400` (bad ID), `404` (not found) |
 | `POST` | `/posts` | Logged-in user | `{ title, content, category, isClosed? }` | `201 Created` (Post) | `400` (validation), `401` (unauthenticated) |
+| `POST` | `/posts/:id/image` | Owner only | `multipart/form-data` field `image` (PNG/JPEG/WebP, max `MAX_IMAGE_MB` MB — default `5 MB`, magic-byte checked) | `201 Created` (Post with `imageUrl`) | `400` (bad file/bytes), `401`, `403` (not owner), `404`, `413` (too large) |
 | `PATCH` | `/posts/:id` | Owner only | Partial `{ title?, content?, category?, isClosed? }` | `200 OK` (Post) | `400` (validation), `401`, `403` (not owner), `404` |
 | `DELETE` | `/posts/:id` | Owner or Moderator | None | `204 No Content` | `400` (bad ID), `401`, `403` (not owner/mod), `404` |
-| `GET` | `/comments` | Anyone | None | `200 OK` (Comment[]) | `400` (bad `postId`) |
+| `GET` | `/comments` | Anyone | Query: `postId?` (not paginated; safety cap `500` rows ordered by `id asc`) | `200 OK` (Comment[]) | `400` (bad `postId`) |
 | `GET` | `/comments/:id` | Anyone | None | `200 OK` (Comment) | `400` (bad ID), `404` (not found) |
 | `POST` | `/comments` | Logged-in user | `{ postId, content, parentId? }` | `201 Created` (Comment) | `400` (validation / parent on different post), `401`, `404` |
 | `PATCH` | `/comments/:id` | Owner only | Partial `{ content }` | `200 OK` (Comment) | `400` (validation), `401`, `403` (not owner), `404` |
 | `DELETE` | `/comments/:id` | Owner or Moderator | None | `204 No Content` (cascades replies) | `400` (bad ID), `401`, `403` (not owner/mod), `404` |
-| `GET` | `/reports` | Moderator only | None | `200 OK` (Report[]) | `400` (bad query params), `401`, `403` |
+| `GET` | `/reports` | Moderator only | Query: `status?`, `_sort?` (`id\|createdAt\|status`), `_order?`, `page?` (default 1), `pageSize?` (1–50, default 10) | `200 OK` (`{ items: Report[], total, page, pageSize }`) | `400` (bad query params / disallowed `_sort`), `401`, `403` |
 | `GET` | `/reports/:id` | Moderator only | None | `200 OK` (Report) | `400` (bad ID), `401`, `403`, `404` |
 | `POST` | `/reports` | Logged-in user | `{ reason, details?, postId?, commentId? }` | `201 Created` (Report) | `400` (validation / target invalid / `Other` details outside 5–300 chars), `401`, `404` |
 | `PATCH` | `/reports/:id` | Moderator only | `{ status }` | `200 OK` (Report) | `400` (bad status), `401`, `403`, `404` |
 | `DELETE` | `/reports/:id` | Moderator only | None | `204 No Content` | `400` (bad ID), `401`, `403`, `404` |
-| `GET` | `/pins` | Anyone | None | `200 OK` (Pin[]) | `400` (bad `userId`) |
+| `GET` | `/pins` | Anyone | Query: `userId?` (not paginated; safety cap `500` rows ordered by `id asc`) | `200 OK` (Pin[]) | `400` (bad `userId`) |
 | `POST` | `/pins` | Logged-in user | `{ postId }` | `201 Created` (Pin) | `400` (validation / already pinned), `401`, `404` |
 | `DELETE` | `/pins/:id` | Owner only | None | `204 No Content` | `400` (bad ID), `401`, `403` (not owner), `404` |
 

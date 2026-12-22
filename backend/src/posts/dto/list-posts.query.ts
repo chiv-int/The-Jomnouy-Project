@@ -1,6 +1,10 @@
-import { IsIn, IsInt, IsOptional, IsString } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { CATEGORIES, type Category } from './create-post.dto.js';
+
+// Whitelist allowed sort fields so clients can never send arbitrary column names.
+export const POST_SORT_FIELDS = ['id', 'createdAt', 'title'] as const;
+export type PostSortField = (typeof POST_SORT_FIELDS)[number];
 
 export class ListPostsQuery {
   @IsOptional()
@@ -14,6 +18,7 @@ export class ListPostsQuery {
   @IsOptional()
   @Type(() => Number)
   @IsInt()
+  @Min(1)
   userId?: number;
 
   @IsOptional()
@@ -32,10 +37,23 @@ export class ListPostsQuery {
   id?: number[];
 
   @IsOptional()
-  @IsString()
-  _sort?: string;
+  @IsIn(POST_SORT_FIELDS)
+  _sort?: PostSortField;
 
   @IsOptional()
   @IsIn(['asc', 'desc'])
   _order?: 'asc' | 'desc';
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  pageSize?: number;
 }

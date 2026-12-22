@@ -46,12 +46,20 @@ export interface RegisterInput {
   password: string
 }
 
+export interface PageResult<T> {
+  items: T[]
+  total: number
+  page: number
+  pageSize: number
+}
+
 export interface Post {
   id: number
   userId: number
   title: string
   content: string
   category: Category
+  imageUrl?: string | null
   isClosed: boolean
   createdAt: string
   author: Author
@@ -118,14 +126,14 @@ export interface Pin {
   postId: number
 }
 
-// UI-ready placeholder for Moderator -> Banned users (backend fields come in M3).
+// Moderator-only banned user record returned by GET /users/banned.
 export interface BannedUserRecord {
   id: number
-  name: string
-  email: string
-  reason: string
-  reportsCount: number
-  bannedAt: string
+  username: string
+  displayName: string
+  role: Role
+  banReason: string | null
+  bannedAt: string | null
 }
 
 // UI-ready placeholder for Moderator -> Announcements (nice-to-have / post-M2).

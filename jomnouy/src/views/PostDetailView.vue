@@ -10,6 +10,7 @@ import EditPostModal from '@/components/EditPostModal.vue'
 import EditCommentModal from '@/components/EditCommentModal.vue'
 import ConfirmDeleteModal from '@/components/ConfirmDeleteModal.vue'
 import ReportModal from '@/components/ReportModal.vue'
+import { BASE_URL } from '@/api/http'
 import { useCommentThread } from '@/composables/useCommentThread'
 import { usePostsStore } from '@/stores/posts'
 import { useSessionStore } from '@/stores/session'
@@ -315,8 +316,14 @@ async function submitComment() {
           </div>
         </div>
 
-        <div v-if="store.currentPost.category !== 'Question'" class="ph big detail-image-ph">
-          Post image (file upload comes in M4)
+        <img
+          v-if="store.currentPost.imageUrl"
+          :src="`${BASE_URL}${store.currentPost.imageUrl}`"
+          :alt="store.currentPost.title"
+          class="detail-image-real"
+        />
+        <div v-else-if="store.currentPost.category !== 'Question'" class="ph big detail-image-ph">
+          No image attached
         </div>
 
         <p class="detail-content">{{ store.currentPost.content }}</p>

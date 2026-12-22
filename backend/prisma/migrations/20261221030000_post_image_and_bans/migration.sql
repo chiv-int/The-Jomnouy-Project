@@ -1,0 +1,7 @@
+-- AlterTable
+ALTER TABLE "User" ADD COLUMN "isBanned" BOOLEAN NOT NULL DEFAULT false,
+ADD COLUMN "banReason" VARCHAR(255),
+ADD COLUMN "bannedAt" TIMESTAMP(3);
+
+-- AlterTable
+ALTER TABLE "Post" ADD COLUMN "imageUrl" VARCHAR(255);

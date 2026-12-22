@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import ModerationNav from '@/components/ModerationNav.vue'
+import PaginationControls from '@/components/PaginationControls.vue'
 import SkeletonCard from '@/components/SkeletonCard.vue'
 import StatePanel from '@/components/StatePanel.vue'
 import { useReportsStore } from '@/stores/reports'
 import type { Report, ReportStatus } from '@/types'
 
 const store = useReportsStore()
+const route = useRoute()
+const router = useRouter()
 
 const activeTab = ref<ReportStatus>('pending')
 const selectedId = ref<number | null>(null)
@@ -14,13 +18,38 @@ const actionBusy = ref(false)
 const actionError = ref('')
 const actionNotice = ref('')
 
+const currentPage = computed(() => {
+  const raw = Number(route.query.page)
+  return Number.isInteger(raw) && raw >= 1 ? raw : 1
+})
+
 function load() {
   actionError.value = ''
   actionNotice.value = ''
-  void store.loadReports()
+  void store.loadReports({
+    status: activeTab.value,
+    page: currentPage.value,
+    pageSize: 10,
+  })
 }
 
-onMounted(load)
+function selectTab(status: ReportStatus) {
+  activeTab.value = status
+  if (currentPage.value !== 1) {
+    void router.push({ name: 'moderation' })
+  } else {
+    load()
+  }
+}
+
+function goToPage(nextPage: number) {
+  void router.push({
+    name: 'moderation',
+    query: nextPage > 1 ? { page: String(nextPage) } : undefined,
+  })
+}
+
+watch(currentPage, load, { immediate: true })
 
 const filteredReports = computed(() =>
   store.reports.filter((r) => r.status === activeTab.value),
@@ -53,6 +82,7 @@ function getTargetInfo(report: Report): {
   type: 'Post' | 'Comment'
   preview: string
   body: string
+  authorId: number | null
   authorDisplayName: string
   authorUsername: string | null
   postId: number | null
@@ -63,6 +93,7 @@ function getTargetInfo(report: Report): {
       type: 'Post',
       preview: post ? post.title : `Post #${report.postId}`,
       body: post ? post.content : 'Content details unavailable.',
+      authorId: post ? post.userId : null,
       authorDisplayName: post ? post.author.displayName : 'Unknown author',
       authorUsername: post ? post.author.username : null,
       postId: report.postId,
@@ -73,6 +104,7 @@ function getTargetInfo(report: Report): {
     type: 'Comment',
     preview: comment ? comment.content : `Comment #${report.commentId}`,
     body: comment ? comment.content : 'Comment details unavailable.',
+    authorId: comment ? comment.userId : null,
     authorDisplayName: comment ? comment.author.displayName : 'Unknown author',
     authorUsername: comment ? comment.author.username : null,
     postId: comment ? comment.postId : null,
@@ -115,17 +147,21 @@ async function handleDeleteContent(report: Report) {
 
 async function handleBanAuthor(report: Report) {
   const target = getTargetInfo(report)
+  if (target.authorId === null) {
+    actionError.value = 'Could not determine author account.'
+    return
+  }
   actionBusy.value = true
   actionError.value = ''
   actionNotice.value = ''
   try {
-    store.banUser(target.authorDisplayName, report.reason)
+    await store.banUser(target.authorId, report.reason)
     if (report.status === 'pending') {
       await store.setReportStatus(report.id, 'resolved')
     }
-    actionNotice.value = `${target.authorDisplayName} added to Banned users (UI preview) and report resolved.`
+    actionNotice.value = `${target.authorDisplayName} has been banned and report resolved.`
   } catch (e) {
-    actionError.value = e instanceof Error ? e.message : 'Could not resolve report.'
+    actionError.value = e instanceof Error ? e.message : 'Could not ban author.'
   } finally {
     actionBusy.value = false
   }
@@ -157,11 +193,11 @@ async function handleBanAuthor(report: Report) {
         </div>
         <div class="box mod-stat-card">
           <span class="mod-stat-label">Banned users</span>
-          <span class="mod-stat-value">{{ store.bannedUsers.length }}</span>
+          <span class="mod-stat-value">{{ store.bannedTotal }}</span>
         </div>
         <div class="box mod-stat-card">
           <span class="mod-stat-label">Total posts</span>
-          <span class="mod-stat-value">{{ store.allPosts.length }}</span>
+          <span class="mod-stat-value">{{ store.allPostsTotal }}</span>
         </div>
       </div>
 
@@ -173,7 +209,7 @@ async function handleBanAuthor(report: Report) {
           class="mod-tab"
           :class="{ 'is-active': activeTab === 'pending' }"
           :aria-selected="activeTab === 'pending'"
-          @click="activeTab = 'pending'"
+          @click="selectTab('pending')"
         >
           Pending ({{ store.pendingCount }})
         </button>
@@ -183,7 +219,7 @@ async function handleBanAuthor(report: Report) {
           class="mod-tab"
           :class="{ 'is-active': activeTab === 'resolved' }"
           :aria-selected="activeTab === 'resolved'"
-          @click="activeTab = 'resolved'"
+          @click="selectTab('resolved')"
         >
           Resolved ({{ store.resolvedCount }})
         </button>
@@ -193,7 +229,7 @@ async function handleBanAuthor(report: Report) {
           class="mod-tab"
           :class="{ 'is-active': activeTab === 'dismissed' }"
           :aria-selected="activeTab === 'dismissed'"
-          @click="activeTab = 'dismissed'"
+          @click="selectTab('dismissed')"
         >
           Dismissed ({{ store.dismissedCount }})
         </button>
@@ -226,7 +262,7 @@ async function handleBanAuthor(report: Report) {
       <!-- Success state: table + right detail panel -->
       <div v-else class="mod-reports-split">
         <div class="mod-reports-left stack">
-          <p class="muted">{{ filteredReports.length }} {{ activeTab }} reports · Newest first</p>
+          <p class="muted">{{ store.reportsTotal }} {{ activeTab }} reports · Newest first</p>
 
           <div class="box table-wrap">
             <table>
@@ -267,6 +303,15 @@ async function handleBanAuthor(report: Report) {
               </tbody>
             </table>
           </div>
+
+          <PaginationControls
+            :page="store.reportsPage"
+            :total-pages="store.reportsTotalPages"
+            :total="store.reportsTotal"
+            item-label="reports"
+            aria-label="Reports pagination"
+            @change="goToPage"
+          />
         </div>
 
         <aside v-if="selectedReport" class="box pad mod-detail-panel stack">

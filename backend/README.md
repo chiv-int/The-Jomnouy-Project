@@ -2,75 +2,69 @@
 
 Backend REST API for the Jomnouy community board web application.
 
----
-
-## Prerequisites
-
-- **Node.js**: v24 LTS (or v22+)
-- **Docker Desktop**: Running for PostgreSQL 16
-- **npm**: v11+
-
----
-
 ## Getting Started
 
-### 1. Configure Environment Variables
-Copy `.env.example` to `.env` if not already present:
-```bash
-cp .env.example .env
-```
+1. Copy `.env.example` to `.env` and fill in `DATABASE_URL` and `JWT_SECRET` (at least 32 characters).
+   The API validates `.env` at startup via `@nestjs/config` and refuses to boot if required values are missing or invalid.
+2. Start PostgreSQL, migrate, seed, and run:
 
-Ensure `DATABASE_URL` and `JWT_SECRET` (at least 32 characters) are set in `.env`:
-```ini
-PORT=3000
-WEB_ORIGIN=http://localhost:5173
-DATABASE_URL="postgresql://postgres:postgres@localhost:5432/jomnouy?schema=public"
-JWT_SECRET="replace-with-a-random-string-at-least-32-characters-long"
-```
-
-### 2. Start PostgreSQL Container
-Make sure **Docker Desktop** is running, then start the PostgreSQL service:
-```bash
+```powershell
+cd backend
 npm run db:up
-```
-*(Runs `docker compose up -d` in the background).*
-
-### 3. Run Database Migrations
-Create the database tables defined in `prisma/schema.prisma`:
-```bash
-npm run db:migrate
-```
-*(Prompts for migration name if running interactively, or applies pending migrations).*
-
-### 4. Seed Initial Data
-Populate the database with the initial dataset from `jomnouy/db.json` (with `argon2`-hashed demo passwords) and reset ID sequences:
-```bash
+npx prisma migrate deploy
 npm run db:seed
-```
-Seeded demo logins:
-- Member: `dara@example.com` / `member123`
-- Member: `sophea@example.com` / `member123`
-- Moderator: `moderator@example.com` / `moderator123`
-
-### 5. Start the Development Server
-Run the NestJS application with hot-reload:
-```bash
 npm run start:dev
 ```
-The server will be available at: `http://localhost:3000`.
 
----
+- **API:** `http://localhost:3000`
+- **Swagger docs:** `http://localhost:3000/docs` (click **Authorize** and paste a Bearer JWT to test protected routes)
 
-## Available NPM Scripts
+## Environment Variables
 
-| Script | Command | Description |
+| Variable | Purpose | Default / Example |
 |---|---|---|
-| `npm run db:up` | `docker compose up -d` | Starts the PostgreSQL 16 container |
-| `npm run db:migrate` | `prisma migrate dev` | Runs Prisma schema migrations |
-| `npm run db:seed` | `prisma db seed` | Seeds tables from `db.json` and resets ID sequences |
-| `npm run db:reset` | `prisma migrate reset --force` | Drops database, reapplies migrations, and seeds |
-| `npm run db:studio` | `prisma studio` | Opens Prisma Studio web UI on port 5555 |
-| `npm run start:dev` | `nest start --watch` | Runs backend in development watch mode |
-| `npm run build` | `nest build` | Compiles the TypeScript application |
-| `npm run test` | `vitest run` | Runs unit tests |
-| `npm run test:e2e` | `vitest run --config ...` | Runs end-to-end API tests |
+| `PORT` | HTTP port | `3000` |
+| `WEB_ORIGIN` | Allowed CORS origin | `http://localhost:5173` |
+| `DATABASE_URL` | PostgreSQL connection URL | `postgresql://postgres:postgres@localhost:5433/jomnouy?schema=public` |
+| `JWT_SECRET` | Secret for signing JWTs (min 32 chars) | placeholder in `.env.example` |
+| `AUTH_RATE_LIMIT` | Max login/register requests per minute | `5` (raised in E2E tests) |
+| `TRUST_PROXY` | Trust 1 proxy hop for `X-Forwarded-For` (`false` by default). Turn it on (`true`) **only behind Nginx** so the rate limit sees the real client address instead of `127.0.0.1`. | `false` |
+| `UPLOAD_DIR` | Folder for uploaded post images | `uploads` |
+| `MAX_IMAGE_MB` | Maximum uploaded post image size in MB (integer `1`–`20`) | `5` |
+| `SWAGGER_ENABLED` | Mount Swagger UI at `/docs` (`true` by default; never auto-disabled by `NODE_ENV`). Decide at deployment; the course requires the API documentation to be available. | `true` |
+
+## Seeded Demo Accounts
+
+| Role | Email | Password |
+|---|---|---|
+| Member | `dara@example.com` | `member123` |
+| Member | `sophea@example.com` | `member123` |
+| Moderator | `moderator@example.com` | `moderator123` |
+
+## Try the Upload
+
+**In Swagger UI (`http://localhost:3000/docs`):**
+1. Call `POST /auth/login` with `dara@example.com` / `member123` and copy `accessToken`.
+2. Click **Authorize** at the top right, paste the token, and confirm.
+3. Create a post via `POST /posts` (or pick one owned by Dara) and note its `id`.
+4. Expand `POST /posts/{id}/image`, enter `id`, pick a PNG, JPEG, or WebP file (`≤ MAX_IMAGE_MB`), and click **Execute**.
+
+**With `curl.exe` (Windows PowerShell):**
+```powershell
+$token = ('{"email":"dara@example.com","password":"member123"}' | curl.exe -s -X POST http://localhost:3000/auth/login -H "Content-Type: application/json" --data-binary "@-" | ConvertFrom-Json).accessToken
+curl.exe -i -X POST http://localhost:3000/posts/1/image -H "Authorization: Bearer $token" -F "image=@C:\path\to\photo.png;type=image/png"
+```
+
+## Known Limitations
+
+- `GET /comments` and `GET /pins` are **not paginated** — both apply a safety cap of `500` rows ordered by `id asc`. Reply threads need all comments of a post at once to walk parent links depth-first, and pinned-first ordering on the home board needs all of a user's pins at once.
+
+## Tests & Checks
+
+```powershell
+npm test          # Unit tests (Vitest + mocked PrismaService)
+npm run test:cov  # Unit tests with V8 coverage report
+npm run test:e2e  # Real-DB Supertest E2E tests (uses dedicated jomnouy_test DB)
+npm run check     # oxlint + nest build
+npm run db:studio # Prisma Studio at http://localhost:5555
+```

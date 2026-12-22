@@ -9,10 +9,12 @@ Vue 3 + TypeScript (strict) + Vite, Vue Router, Pinia. Connects to the real Nest
    ```powershell
    cd backend
    npm run db:up
-   npm run db:migrate
+   npx prisma migrate deploy
    npm run db:seed
    npm run start:dev
    ```
+
+   Swagger API docs: **http://localhost:3000/docs**
 
 2. In a second terminal, start the Vue frontend:
 
@@ -22,7 +24,31 @@ Vue 3 + TypeScript (strict) + Vite, Vue Router, Pinia. Connects to the real Nest
    npm run dev     # http://localhost:5173
    ```
 
-Checks: `npm run check` (type-check + oxlint + ESLint) and `npm run build`.
+## Tests & Checks
+
+```powershell
+# Frontend (jomnouy/)
+npm test          # Vitest + @vue/test-utils component tests
+npm run check     # vue-tsc + oxlint + eslint
+npm run build     # Production build
+
+# Backend (backend/)
+npm test          # Unit tests (Vitest + mocked PrismaService)
+npm run test:e2e  # Supertest E2E tests against jomnouy_test DB
+
+# Browser E2E (Playwright, in e2e/)
+# Uses its own dedicated database (jomnouy_e2e) on ports 3100 (API) and 5174 (web),
+# so dev servers (3000 / 5173) and dev data (jomnouy) are never touched.
+cd e2e
+npm install
+npx playwright install chromium
+cd ../backend && docker compose up -d
+cd ../e2e && npm test          # Run headless E2E suite (auto-starts & stops servers)
+npm run test:ui                # Open interactive Playwright UI mode
+npm run report                 # Open the HTML test report
+```
+
+Playwright uses the seeded demo accounts listed below (`dara@example.com` / `member123`, `moderator@example.com` / `moderator123`).
 
 ## Demo accounts (after seeding)
 | Role | Email | Password |
@@ -34,21 +60,23 @@ Checks: `npm run check` (type-check + oxlint + ESLint) and `npm run build`.
 ## Routes
 | Path | Page | Access |
 |---|---|---|
-| `/` | Home board | Public (category sidebar, search, people search, pinned-first for logged-in user) |
+| `/` | Home board | Public (category sidebar, debounced search, people search, URL `?sort=newest\|oldest` & `?page=`, pinned-first for logged-in user) |
 | `/login` | Log in | Guests only (redirects home if logged in) |
 | `/signup` | Create account | Guests only (redirects home if logged in) |
-| `/posts/new` | Create post | Logged-in users (`requiresAuth`) |
+| `/posts/new` | Create post | Logged-in users (`requiresAuth`, supports optional PNG/JPEG/WebP image upload) |
 | `/posts/:id/edit` | Edit post | Logged-in users (`requiresAuth`; API enforces owner-only `403`) |
 | `/posts/:id` | Post detail | Public read; login required to comment, reply, pin, edit, delete, or report |
 | `/users/:id` | Profile page | Public read; own profile allows unpinning |
 | `/profile` | Shortcut | Redirects to `/users/:myId` (or `/login?redirect=/profile` if logged out) |
+| `/settings` | Account settings | Logged-in users (Profile, Password, Phone number) |
 | `/moderation` | Reported content | Moderators only (`requiresAuth` + `moderatorOnly`; API enforces `RolesGuard`) |
+| `/moderation/banned-users` | Banned users | Moderators only (real DB ban/unban endpoints) |
 | `/:pathMatch(.*)*` | 404 page | Catch-all placed last |
 
-> **Route guards vs. backend guards:** Vue's `beforeEach` guard improves UX by redirecting guests to `/login` and non-moderators to `/?denied=1`. Real security is enforced on the NestJS API via `JwtAuthGuard`, `RolesGuard`, and ownership checks (`401` / `403`).
-
-## Folders
-- `src/api/` network layer: `http.ts` (uses `VITE_API_URL`, attaches `Authorization: Bearer <token>`, handles `401`) plus one file per resource (`auth`, `posts`, `comments`, `reports`, `users`, `pins`)
-- `src/stores/` Pinia stores (`session`, `posts`, `reports`, `profile`)
-- `src/views/` pages, `src/components/` reusable UI components, `src/composables/` small helpers
-- `docs/` wireframes, component tree (`docs/components.md`), API contract (`docs/api-contract.md`), ERD (`docs/erd.md`), security checklist (`docs/security-checklist.md`), milestones (`docs/MILESTONES.md`)
+## Documentation
+- `docs/api-contract.md` — REST API contract (Appendix B)
+- `docs/erd.md` — Database entity-relationship diagram
+- `docs/components.md` — Vue component tree & menu matrix
+- `docs/AUDIT.md` — Security audit table (Week 9 Part C) & `npm audit` findings
+- `docs/security-checklist.md` — Live M3 security checklist
+- `docs/MILESTONES.md` — Milestone checklists & design explanations (M0–M4)

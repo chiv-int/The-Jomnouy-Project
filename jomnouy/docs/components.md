@@ -7,9 +7,9 @@ Rule used everywhere: **props go down, events go up**. Shared server data lives 
 | Store | Owns |
 |---|---|
 | `session` | `token` (in `localStorage`), public `currentUser` (`{ id, username, displayName, role }`, never `phone`), private `accountDetails` (`UserMe` for Settings only), `settingsLoading`/`settingsError`, derived `isLoggedIn`, `role`, `isModerator`; actions `login`, `register`, `logout`, `restore`, `loadAccountSettings`, `updateProfile`, `updatePhone`, `changePassword`, `checkUsernameAvailable` |
-| `posts` | `posts`, derived `orderedPosts` (current user's pins first, most recently pinned first, then normal order, no duplicates), `matchingUsers` (People search, max 5), `currentPost`, `comments`, `myPins`, `loading` and `error` flags; actions `loadPosts`, `searchPeople`, `loadPost`, `loadMyPins`, `isPinned`, `togglePin`, `removePinLocal`, `getCommentCount`, `addPost`, `updatePost`, `deletePost`, `addComment`, `updateComment`, `deleteComment`, `submitReport` |
+| `posts` | `posts`, `total`, `page`, `pageSize`, `totalPages`, derived `orderedPosts` (current user's pins first, most recently pinned first, then normal order, no duplicates), `matchingUsers` (People search, max 5), `currentPost`, `comments`, `myPins`, `loading` and `error` flags; actions `loadPosts`, `searchPeople`, `loadPost`, `loadMyPins`, `clearMyPins`, `isPinned`, `togglePin`, `removePinLocal`, `getCommentCount`, `addPost`, `uploadPostImage`, `updatePost`, `deletePost`, `addComment`, `updateComment`, `deleteComment`, `submitReport` |
 | `profile` | viewed `user`, `pins`, `pinnedPosts` (most recently pinned first), `posts`, `commentCount`, `loading` and `error` flags; actions `loadProfile`, `unpinPost`, `applyPinChange`, `applyPostUpdate`, `applyPostDelete` |
-| `reports` | `reports`, `allPosts`, `allComments`, `users`, UI-ready `bannedUsers` and `announcements`, derived counts (`pendingCount`, `resolvedCount`, `dismissedCount`, `activePinnedAnnouncement`), `loading` and `error`; actions `loadReports`, `setReportStatus`, `deleteReportedContent`, `deletePost`, `deleteComment`, `banUser`, `unbanUser`, `saveAnnouncement`, `togglePinAnnouncement`, `deleteAnnouncement` |
+| `reports` | `reports`, `allPosts`, `allComments`, `users`, real DB `bannedUsers`, UI-ready `announcements`, derived counts (`pendingCount`, `resolvedCount`, `dismissedCount`, `activePinnedAnnouncement`), `loading` and `error`; actions `loadReports`, `loadBannedUsers`, `setReportStatus`, `deleteReportedContent`, `deletePost`, `deleteComment`, `banUser`, `unbanUser`, `saveAnnouncement`, `togglePinAnnouncement`, `deleteAnnouncement` |
 
 ## Shared UI components
 
@@ -102,7 +102,7 @@ Protected by `router.beforeEach` checking `useSessionStore().isModerator` (redir
 | Component | Route | Props / Events | State owner |
 |---|---|---|---|
 | `ModerationView` | `/moderation` | none | `reports` store (stats, tabs, table, detail panel; displays `report.reason` and optional `report.details` as plain text with wrapping; dismiss & delete wired to API) |
-| `ModerationBannedUsersView` | `/moderation/banned-users` | none | `reports.bannedUsers` (UI preview until M3) + local search filter |
+| `ModerationBannedUsersView` | `/moderation/banned-users` | none | `reports.bannedUsers` (real DB via `GET /users/banned` and `PATCH /users/:id/unban`) + local search filter |
 | `ModerationAllContentView` | `/moderation/content` | none | `reports` store (`allPosts`, `allComments`, `reports`) + local type/category/report filters |
 | `ModerationAnnouncementsView` | `/moderation/announcements` | none | `reports.announcements` (UI preview, live-synced to Home feed) + local editor fields |
 

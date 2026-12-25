@@ -27,6 +27,7 @@ export function makeComment(overrides: Record<string, unknown> = {}) {
     userId: DARA.id,
     parentId: null,
     content: 'Hello world',
+    imageUrl: null,
     user: { id: DARA.id, username: DARA.username, displayName: 'Dara' },
     ...overrides,
   };

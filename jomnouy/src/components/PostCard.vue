@@ -106,14 +106,13 @@ async function confirmDelete() {
 </script>
 
 <template>
-  <article class="feed-post-card" :class="{ 'post-no-image': post.category === 'Question' }">
+  <article class="feed-post-card" :class="{ 'post-no-image': !post.imageUrl }">
     <img
       v-if="post.imageUrl"
       :src="`${BASE_URL}${post.imageUrl}`"
       :alt="post.title"
       class="thumb post-thumb-img"
     />
-    <div v-else-if="post.category !== 'Question'" class="thumb ph">Image</div>
     <div class="card-body">
       <div class="card-top-row">
         <div class="row post-meta">

@@ -132,8 +132,12 @@ describe('CommentsService', () => {
     );
   });
 
-  it('allows owner or moderator to delete a comment, forbids other members', async () => {
+  it('allows owner or moderator to delete a comment (including nested reply rows), forbids other members', async () => {
     prisma.comment.findUnique.mockResolvedValue(makeComment({ userId: DARA.id }));
+    prisma.comment.findMany.mockResolvedValue([
+      makeComment({ id: 5, userId: DARA.id, parentId: null, imageUrl: null }),
+      makeComment({ id: 6, userId: SOPHEA.id, parentId: 5, imageUrl: null }),
+    ]);
     prisma.comment.delete.mockResolvedValue(makeComment());
 
     await expect(service.remove(5, SOPHEA)).rejects.toThrow(
@@ -143,5 +147,25 @@ describe('CommentsService', () => {
 
     await service.remove(5, MOD);
     expect(prisma.comment.delete).toHaveBeenCalledWith({ where: { id: 5 } });
+  });
+
+  it('forbids wrong owner (403), missing file (400), and fake PNG bytes (400) on setImage', async () => {
+    prisma.comment.findUnique.mockResolvedValue(makeComment({ userId: DARA.id }));
+    const fakeFile = {
+      originalname: 'photo.png',
+      mimetype: 'image/png',
+      buffer: Buffer.from('not a real image'),
+    } as Express.Multer.File;
+
+    await expect(service.setImage(5, fakeFile, SOPHEA)).rejects.toThrow(
+      new ForbiddenException('You can only upload images to your own comments'),
+    );
+    await expect(service.setImage(5, undefined, DARA)).rejects.toThrow(
+      new BadRequestException('Image file is required'),
+    );
+    await expect(service.setImage(5, fakeFile, DARA)).rejects.toThrow(
+      new BadRequestException('Only PNG, JPEG, and WebP images are allowed'),
+    );
+    expect(prisma.comment.update).not.toHaveBeenCalled();
   });
 });

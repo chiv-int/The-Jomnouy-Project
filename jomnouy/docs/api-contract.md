@@ -118,6 +118,7 @@ Built from the `User` relation via `userId` (no stored `authorName` column):
 | `GET` | `/comments` | Anyone | Query: `postId?` (not paginated; safety cap `500` rows ordered by `id asc`) | `200 OK` (Comment[]) | `400` (bad `postId`) |
 | `GET` | `/comments/:id` | Anyone | None | `200 OK` (Comment) | `400` (bad ID), `404` (not found) |
 | `POST` | `/comments` | Logged-in user | `{ postId, content, parentId? }` | `201 Created` (Comment) | `400` (validation / parent on different post), `401`, `404` |
+| `POST` | `/comments/:id/image` | Owner only | `multipart/form-data` field `image` (PNG/JPEG/WebP, max `MAX_IMAGE_MB` MB — default `5 MB`, magic-byte checked) | `201 Created` (Comment with `imageUrl`) | `400` (bad file/bytes), `401`, `403` (not owner), `404`, `413` (too large) |
 | `PATCH` | `/comments/:id` | Owner only | Partial `{ content }` | `200 OK` (Comment) | `400` (validation), `401`, `403` (not owner), `404` |
 | `DELETE` | `/comments/:id` | Owner or Moderator | None | `204 No Content` (cascades replies) | `400` (bad ID), `401`, `403` (not owner/mod), `404` |
 | `GET` | `/reports` | Moderator only | Query: `status?`, `_sort?` (`id\|createdAt\|status`), `_order?`, `page?` (default 1), `pageSize?` (1–50, default 10) | `200 OK` (`{ items: Report[], total, page, pageSize }`) | `400` (bad query params / disallowed `_sort`), `401`, `403` |

@@ -26,6 +26,15 @@ export const commentsApi = {
     })
   },
 
+  uploadImage(id: number, file: File): Promise<PostComment> {
+    const formData = new FormData()
+    formData.append('image', file)
+    return http<PostComment>(`/comments/${id}/image`, {
+      method: 'POST',
+      body: formData,
+    })
+  },
+
   remove(id: number): Promise<void> {
     return http<void>(`/comments/${id}`, { method: 'DELETE' })
   },

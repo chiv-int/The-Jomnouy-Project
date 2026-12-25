@@ -77,6 +77,7 @@ export interface PostComment {
   userId: number
   parentId: number | null
   content: string
+  imageUrl?: string | null
   author: Author
 }
 

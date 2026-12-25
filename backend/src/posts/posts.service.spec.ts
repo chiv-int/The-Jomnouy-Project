@@ -125,6 +125,7 @@ describe('PostsService', () => {
     expect(prisma.post.delete).not.toHaveBeenCalled();
 
     prisma.post.findUnique.mockResolvedValue(makePost({ userId: DARA.id }));
+    prisma.comment.findMany.mockResolvedValue([]);
     prisma.post.delete.mockResolvedValue(makePost());
 
     await expect(service.remove(10, SOPHEA)).rejects.toThrow(

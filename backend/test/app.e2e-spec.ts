@@ -672,4 +672,49 @@ describe('Jomnouy API (e2e against PostgreSQL)', () => {
     const statuses = [resA.status, resB.status].sort((a, b) => a - b);
     expect(statuses).toEqual([200, 409]);
   });
+
+  it('uploads a real PNG image to a comment and enforces 401/403/400', async () => {
+    const daraToken = await loginAs('dara@example.com', 'member123');
+    const sopheaToken = await loginAs('sophea@example.com', 'member123');
+
+    const post = await request(app.getHttpServer())
+      .post('/posts')
+      .set('Authorization', `Bearer ${daraToken}`)
+      .send({ title: 'Comment image post', content: 'Body text', category: 'Question' })
+      .expect(201);
+
+    const comment = await request(app.getHttpServer())
+      .post('/comments')
+      .set('Authorization', `Bearer ${daraToken}`)
+      .send({ postId: post.body.id, content: 'Look at this photo' })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post(`/comments/${comment.body.id}/image`)
+      .attach('image', TINY_PNG, { filename: 'c.png', contentType: 'image/png' })
+      .expect(401);
+
+    await request(app.getHttpServer())
+      .post(`/comments/${comment.body.id}/image`)
+      .set('Authorization', `Bearer ${sopheaToken}`)
+      .attach('image', TINY_PNG, { filename: 'c.png', contentType: 'image/png' })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .post(`/comments/${comment.body.id}/image`)
+      .set('Authorization', `Bearer ${daraToken}`)
+      .attach('image', Buffer.from('fake'), { filename: 'c.png', contentType: 'image/png' })
+      .expect(400);
+
+    const uploaded = await request(app.getHttpServer())
+      .post(`/comments/${comment.body.id}/image`)
+      .set('Authorization', `Bearer ${daraToken}`)
+      .attach('image', TINY_PNG, { filename: 'c.png', contentType: 'image/png' })
+      .expect(201);
+
+    expect(uploaded.body.imageUrl).toMatch(/^\/uploads\/.+\.png$/);
+    await request(app.getHttpServer())
+      .get(uploaded.body.imageUrl as string)
+      .expect(200);
+  });
 });

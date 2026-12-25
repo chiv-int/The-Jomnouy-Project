@@ -48,6 +48,7 @@ erDiagram
         int userId FK "Author user ID"
         int parentId "FK, nullable - Parent comment ID for replies (CASCADE)"
         string content "Comment body"
+        string imageUrl "Nullable /uploads/<uuid>.<ext> path"
     }
 
     Report {

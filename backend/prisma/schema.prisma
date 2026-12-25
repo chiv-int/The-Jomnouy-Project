@@ -76,6 +76,7 @@ model Comment {
   parent    Comment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
   replies   Comment[] @relation("CommentReplies")
   content   String    @db.Text
+  imageUrl  String?   @db.VarChar(255)
   reports   Report[]
 
   @@index([postId])

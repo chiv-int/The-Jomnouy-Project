@@ -202,6 +202,13 @@ export const usePostsStore = defineStore('posts', () => {
     return created
   }
 
+  async function uploadCommentImage(commentId: number, file: File) {
+    const updated = await commentsApi.uploadImage(commentId, file)
+    const idx = comments.value.findIndex((c) => c.id === commentId)
+    if (idx !== -1) comments.value[idx] = updated
+    return updated
+  }
+
   async function updateComment(commentId: number, content: string) {
     const updated = await commentsApi.update(commentId, { content })
     const idx = comments.value.findIndex((c) => c.id === commentId)
@@ -250,6 +257,7 @@ export const usePostsStore = defineStore('posts', () => {
     updatePost,
     deletePost,
     addComment,
+    uploadCommentImage,
     updateComment,
     deleteComment,
     submitReport,

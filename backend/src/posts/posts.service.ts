@@ -181,7 +181,16 @@ export class PostsService {
       throw new ForbiddenException('You can only delete your own posts');
     }
 
+    // Collect comment image URLs before cascade delete removes the comments.
+    const postComments = await this.prisma.comment.findMany({
+      where: { postId: id, imageUrl: { not: null } },
+      select: { imageUrl: true },
+    });
+
     await this.prisma.post.delete({ where: { id } });
     deleteImageFile(post.imageUrl);
+    for (const comment of postComments) {
+      deleteImageFile(comment.imageUrl);
+    }
   }
 }

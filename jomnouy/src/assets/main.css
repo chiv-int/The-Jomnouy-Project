@@ -3083,3 +3083,29 @@ td {
   border-radius: 6px;
   object-fit: cover;
 }
+
+/* Comment image attachments */
+.comment-preview-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.comment-image-preview {
+  max-width: 140px;
+  max-height: 100px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border, #dce2dd);
+}
+
+.comment-image {
+  display: block;
+  margin-top: 8px;
+  max-width: min(100%, 420px);
+  max-height: 320px;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid var(--border, #dce2dd);
+}

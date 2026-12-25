@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import argon2 from 'argon2';
@@ -17,6 +17,10 @@ const __dirname = dirname(__filename);
 // Read db.json from the frontend folder (left untouched as the seed source).
 const dbJsonPath = resolve(__dirname, '../../jomnouy/db.json');
 const dbData = JSON.parse(readFileSync(dbJsonPath, 'utf-8'));
+
+// Sample images committed in prisma/seed-images/ are copied into UPLOAD_DIR when seeding.
+const seedImagesDir = resolve(__dirname, 'seed-images');
+const uploadDir = resolve(process.cwd(), process.env.UPLOAD_DIR ?? 'uploads');
 
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
@@ -55,7 +59,17 @@ async function main() {
     console.log(`Seeded ${dbData.users.length} users`);
 
     // 2. Seed Posts (no stored authorName; author comes from the User relation).
+    // Copy any bundled sample photo from prisma/seed-images/post-<id>.jpg into UPLOAD_DIR.
+    mkdirSync(uploadDir, { recursive: true });
     for (const post of dbData.posts) {
+      let imageUrl: string | null = null;
+      const srcImg = resolve(seedImagesDir, `post-${post.id}.jpg`);
+      if (post.category !== 'Question' && existsSync(srcImg)) {
+        const destName = `seed-post-${post.id}.jpg`;
+        copyFileSync(srcImg, resolve(uploadDir, destName));
+        imageUrl = `/uploads/${destName}`;
+      }
+
       await tx.post.create({
         data: {
           id: post.id,
@@ -63,6 +77,7 @@ async function main() {
           title: post.title,
           content: post.content,
           category: post.category as Category,
+          imageUrl,
           isClosed: Boolean(post.isClosed),
           createdAt: new Date(post.createdAt),
         },

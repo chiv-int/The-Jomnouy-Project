@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import SkeletonCard from '@/components/SkeletonCard.vue'
@@ -31,9 +31,45 @@ const id = computed(() => Number(route.params.id))
 const commentBoxRef = ref<HTMLElement | null>(null)
 const commentInputRef = ref<HTMLTextAreaElement | null>(null)
 const commentText = ref('')
+const commentFile = ref<File | null>(null)
+const commentPreviewUrl = ref<string | null>(null)
+const commentFileError = ref('')
 const commentSubmitted = ref(false)
 const commentBusy = ref(false)
 const commentError = ref('')
+
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+const ALLOWED_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp']
+
+function clearCommentFile() {
+  if (commentPreviewUrl.value) {
+    URL.revokeObjectURL(commentPreviewUrl.value)
+    commentPreviewUrl.value = null
+  }
+  commentFile.value = null
+  commentFileError.value = ''
+}
+
+function onCommentFileChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  clearCommentFile()
+  if (!file) return
+  if (!ALLOWED_MIME_TYPES.includes(file.type)) {
+    commentFileError.value = 'Only PNG, JPEG, or WebP images are allowed.'
+    input.value = ''
+    return
+  }
+  if (file.size > MAX_IMAGE_BYTES) {
+    commentFileError.value = 'Image must be 5 MB or smaller.'
+    input.value = ''
+    return
+  }
+  commentFile.value = file
+  commentPreviewUrl.value = URL.createObjectURL(file)
+}
+
+onUnmounted(clearCommentFile)
 
 // Local reply box state: only one reply box can be open at a time.
 const replyingToId = ref<number | null>(null)
@@ -214,12 +250,16 @@ async function submitComment() {
   commentSubmitted.value = true
   commentError.value = ''
   const text = commentText.value.trim()
-  if (!text || !store.currentPost) return
+  if (!text || !store.currentPost || commentFileError.value) return
 
   commentBusy.value = true
   try {
-    await store.addComment(store.currentPost.id, text)
+    const created = await store.addComment(store.currentPost.id, text)
+    if (commentFile.value) {
+      await store.uploadCommentImage(created.id, commentFile.value)
+    }
     commentText.value = ''
+    clearCommentFile()
     commentSubmitted.value = false
   } catch (e) {
     commentError.value = e instanceof Error ? e.message : 'Could not post comment.'
@@ -322,9 +362,6 @@ async function submitComment() {
           :alt="store.currentPost.title"
           class="detail-image-real"
         />
-        <div v-else-if="store.currentPost.category !== 'Question'" class="ph big detail-image-ph">
-          No image attached
-        </div>
 
         <p class="detail-content">{{ store.currentPost.content }}</p>
 
@@ -390,10 +427,32 @@ async function submitComment() {
           <p v-if="commentSubmitted && !commentText.trim()" class="error">
             Comment cannot be empty.
           </p>
+          <div v-if="commentPreviewUrl" class="comment-preview-wrap">
+            <img
+              :src="commentPreviewUrl"
+              alt="Selected comment image preview"
+              class="comment-image-preview"
+            />
+            <button
+              type="button"
+              class="btn btn-sm"
+              :disabled="commentBusy"
+              @click="clearCommentFile"
+            >
+              Remove image
+            </button>
+          </div>
+          <p v-if="commentFileError" class="error" role="alert">{{ commentFileError }}</p>
           <p v-if="commentError" class="error" role="alert">{{ commentError }}</p>
           <div class="comment-box-footer">
-            <label class="btn-attach-image" title="Photo upload comes in Milestone 4">
-              <input type="file" accept="image/*" class="sr-only" />
+            <label class="btn-attach-image" title="Attach PNG, JPEG, or WebP (max 5 MB)">
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                class="sr-only"
+                :disabled="commentBusy"
+                @change="onCommentFileChange"
+              />
               <svg
                 width="18"
                 height="18"
@@ -409,7 +468,7 @@ async function submitComment() {
                 <circle cx="8.5" cy="8.5" r="1.5" />
                 <polyline points="21 15 16 10 5 21" />
               </svg>
-              <span>Add image (M4)</span>
+              <span>Add image</span>
             </label>
             <button type="submit" class="btn btn-primary btn-comment" :disabled="commentBusy">
               {{ commentBusy ? 'Posting…' : 'Post comment' }}
@@ -462,6 +521,12 @@ async function submitComment() {
           </div>
 
           <p class="comment-body">{{ item.comment.content }}</p>
+          <img
+            v-if="item.comment.imageUrl"
+            :src="`${BASE_URL}${item.comment.imageUrl}`"
+            :alt="`Image attached by ${item.comment.author.displayName}`"
+            class="comment-image"
+          />
 
           <div v-if="session.isLoggedIn" class="comment-footer">
             <button

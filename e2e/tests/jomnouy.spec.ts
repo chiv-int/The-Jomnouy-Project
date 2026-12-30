@@ -23,7 +23,7 @@ test('home board paginates posts without depending on total count', async ({ pag
   const nextBtn = pagination.getByRole('button', { name: 'Next' })
   await expect(nextBtn).toBeVisible()
 
-  const page1Headings = page.getByRole('heading', { level: 3 })
+  const page1Headings = page.getByRole('main').getByRole('heading', { level: 2 })
   await expect(page1Headings.first()).toBeVisible()
   const page1Titles = await page1Headings.allTextContents()
 
@@ -35,7 +35,7 @@ test('home board paginates posts without depending on total count', async ({ pag
   await expect(prevBtn).toBeEnabled()
 
   await expect(async () => {
-    const page2Titles = await page.getByRole('heading', { level: 3 }).allTextContents()
+    const page2Titles = await page.getByRole('main').getByRole('heading', { level: 2 }).allTextContents()
     expect(page2Titles.length).toBeGreaterThan(0)
     expect(page2Titles).not.toEqual(page1Titles)
   }).toPass()

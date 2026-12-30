@@ -1,16 +1,15 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import ImagePicker from '@/components/ImagePicker.vue'
 import SkeletonCard from '@/components/SkeletonCard.vue'
 import StatePanel from '@/components/StatePanel.vue'
-import { BASE_URL } from '@/api/http'
 import { usePostsStore } from '@/stores/posts'
 import { useSessionStore } from '@/stores/session'
 import { CATEGORIES } from '@/types'
-import type { Category } from '@/types'
+import type { Category, PostImage } from '@/types'
 
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024
-const ALLOWED_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp']
+const MAX_POST_IMAGES = 5
 
 const route = useRoute()
 const router = useRouter()
@@ -24,56 +23,34 @@ const editPostId = computed(() => (isEditMode.value ? Number(route.params.id) : 
 const category = ref<Category | ''>('')
 const title = ref('')
 const content = ref('')
-const selectedFile = ref<File | null>(null)
-const previewUrl = ref<string | null>(null)
-const fileError = ref('')
-const existingImageUrl = ref<string | null>(null)
+const newFiles = ref<File[]>([])
+const existingImages = ref<PostImage[]>([])
+const removedImageIds = ref<number[]>([])
 const submitted = ref(false)
 const submitting = ref(false)
 const submitError = ref('')
 
-function clearSelectedFile() {
-  if (previewUrl.value) {
-    URL.revokeObjectURL(previewUrl.value)
-    previewUrl.value = null
+function markImageRemoved(imageId: number) {
+  if (!removedImageIds.value.includes(imageId)) {
+    removedImageIds.value = [...removedImageIds.value, imageId]
   }
-  selectedFile.value = null
-  fileError.value = ''
 }
 
-function onFileChange(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  clearSelectedFile()
-  if (!file) return
-  if (!ALLOWED_MIME_TYPES.includes(file.type)) {
-    fileError.value = 'Only PNG, JPEG, or WebP images are allowed.'
-    input.value = ''
-    return
-  }
-  if (file.size > MAX_IMAGE_BYTES) {
-    fileError.value = 'Image must be 5 MB or smaller.'
-    input.value = ''
-    return
-  }
-  selectedFile.value = file
-  previewUrl.value = URL.createObjectURL(file)
+function undoImageRemoved(imageId: number) {
+  removedImageIds.value = removedImageIds.value.filter((id) => id !== imageId)
 }
-
-onUnmounted(() => {
-  clearSelectedFile()
-})
 
 async function loadPostForEdit() {
   submitted.value = false
   submitError.value = ''
-  clearSelectedFile()
+  newFiles.value = []
+  removedImageIds.value = []
 
   if (!isEditMode.value || editPostId.value === null) {
     category.value = ''
     title.value = ''
     content.value = ''
-    existingImageUrl.value = null
+    existingImages.value = []
     return
   }
 
@@ -85,13 +62,17 @@ async function loadPostForEdit() {
     category.value = store.currentPost.category
     title.value = store.currentPost.title
     content.value = store.currentPost.content
-    existingImageUrl.value = store.currentPost.imageUrl ?? null
+    existingImages.value = [...store.currentPost.images]
   }
 }
 
-watch([isEditMode, editPostId], () => {
-  void loadPostForEdit()
-}, { immediate: true })
+watch(
+  [isEditMode, editPostId],
+  () => {
+    void loadPostForEdit()
+  },
+  { immediate: true },
+)
 
 // Client-side validation: one message per field, empty string means "valid".
 const errors = computed(() => {
@@ -116,7 +97,7 @@ async function submit() {
   submitted.value = true
   submitError.value = ''
   const chosen = category.value
-  if (!isValid.value || chosen === '' || fileError.value) return
+  if (!isValid.value || chosen === '') return
 
   submitting.value = true
   try {
@@ -126,21 +107,45 @@ async function submit() {
         title: title.value.trim(),
         content: content.value.trim(),
       })
-      if (selectedFile.value) {
-        await store.uploadPostImage(editPostId.value, selectedFile.value)
+
+      const idsToDelete = [...removedImageIds.value]
+      for (const imageId of idsToDelete) {
+        await store.deletePostImage(editPostId.value, imageId)
+        removedImageIds.value = removedImageIds.value.filter((id) => id !== imageId)
       }
+
+      if (newFiles.value.length > 0) {
+        await store.uploadPostImages(editPostId.value, newFiles.value)
+      } else if (idsToDelete.length > 0) {
+        await store.refreshPost(editPostId.value)
+      }
+
       await router.push({ name: 'post-detail', params: { id: editPostId.value } })
-    } else {
-      const created = await store.addPost({
-        category: chosen,
-        title: title.value.trim(),
-        content: content.value.trim(),
-      })
-      if (selectedFile.value) {
-        await store.uploadPostImage(created.id, selectedFile.value)
-      }
-      await router.push({ name: 'home' })
+      return
     }
+
+    // Create post first, then upload selected images while keeping the button pending.
+    const created = await store.addPost({
+      category: chosen,
+      title: title.value.trim(),
+      content: content.value.trim(),
+    })
+
+    if (newFiles.value.length > 0) {
+      try {
+        await store.uploadPostImages(created.id, newFiles.value)
+      } catch {
+        // Keep the published post and guide the user to retry from Edit on the post page.
+        await router.push({
+          name: 'post-detail',
+          params: { id: created.id },
+          query: { imageUploadFailed: '1' },
+        })
+        return
+      }
+    }
+
+    await router.push({ name: 'home' })
   } catch (e) {
     submitError.value =
       e instanceof Error
@@ -206,61 +211,17 @@ async function submit() {
       </label>
       <p v-if="submitted && errors.content" class="error">{{ errors.content }}</p>
 
-      <!-- Optional single image upload (PNG, JPEG, or WebP up to 5 MB) -->
-      <div class="image-upload-section">
-        <label for="post-image-input" class="image-upload-header">
-          <span class="label-title">Image (optional)</span>
-          <span class="muted">Attach a photo (PNG, JPEG, or WebP, max 5 MB)</span>
-        </label>
-        <div class="file-dropzone">
-          <input
-            id="post-image-input"
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            class="file-input-native"
-            :disabled="submitting"
-            @change="onFileChange"
-          />
-          <div class="file-dropzone-ui">
-            <img
-              v-if="previewUrl"
-              :src="previewUrl"
-              alt="Selected image preview"
-              class="upload-preview-img"
-            />
-            <img
-              v-else-if="existingImageUrl"
-              :src="`${BASE_URL}${existingImageUrl}`"
-              alt="Current post image"
-              class="upload-preview-img"
-            />
-            <template v-else>
-              <svg
-                width="24"
-                height="24"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-                <circle cx="8.5" cy="8.5" r="1.5" />
-                <polyline points="21 15 16 10 5 21" />
-              </svg>
-              <span class="dropzone-text">Choose an image or drop it here</span>
-              <span class="dropzone-sub muted">1 picture · PNG, JPEG or WebP · Up to 5 MB</span>
-            </template>
-          </div>
-        </div>
-        <div v-if="selectedFile" class="row" style="justify-content: space-between; margin-top: 6px">
-          <span class="muted">{{ selectedFile.name }}</span>
-          <button type="button" class="btn btn-sm" @click="clearSelectedFile">Remove image</button>
-        </div>
-        <p v-if="fileError" class="error" role="alert">{{ fileError }}</p>
-      </div>
+      <ImagePicker
+        v-model="newFiles"
+        :max="MAX_POST_IMAGES"
+        :existing="existingImages"
+        :removed-ids="removedImageIds"
+        :disabled="submitting"
+        input-id="post-images-input"
+        label="Images (optional)"
+        @remove-existing="markImageRemoved"
+        @undo-remove-existing="undoImageRemoved"
+      />
 
       <p v-if="submitError" class="error" role="alert">{{ submitError }}</p>
 
@@ -275,8 +236,8 @@ async function submit() {
           {{
             submitting
               ? isEditMode
-                ? 'Saving…'
-                : 'Publishing…'
+                ? 'Saving...'
+                : 'Publishing...'
               : isEditMode
                 ? 'Save changes'
                 : 'Publish'

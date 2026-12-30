@@ -665,3 +665,47 @@ interface ApiErrorResponse {
 - **Phone already connected (`409`):** `{"statusCode":409,"error":"Conflict","message":"This phone number is already connected to another account."}`
 - **Wrong current password (`400`):** `{"statusCode":400,"error":"Bad Request","message":"Current password is incorrect."}`
 - **Public privacy check (`GET /users/1`):** `{"id":1,"username":"dara","displayName":"Sophea","role":"member"}` (no `phone`, `email`, or `passwordHash`).
+
+---
+
+## 8. Multi-Image Post API Tests (`POST /posts/:id/images`, `DELETE /posts/:id/images/:imageId`)
+
+**Date:** December 28, 2026  
+**Migration:** `20261228071540_post_images`  
+**Auth:** Bearer JWT from `POST /auth/login` (`dara@example.com`, `sophea@example.com`).  
+**Test Client:** `curl.exe` (live against built NestJS + PostgreSQL `jomnouy`) and Supertest (`jomnouy_test`).
+
+### Summary Results Table
+
+| # | Test Case / Description | HTTP Request | Expected Status | Actual Status | Result |
+|---|---|---|---|---|---|
+| 50 | No token on multi-image upload | `POST /posts/:id/images` | `401 Unauthorized` | `401 Unauthorized` *(e2e)* | **PASS** |
+| 51 | Wrong owner on multi-image upload | `POST /posts/:id/images` (as Sophea) | `403 Forbidden` | `403 Forbidden` *(e2e)* | **PASS** |
+| 52 | Upload 3 valid PNG images | `POST /posts/13/images` (3× `images` files) | `201 Created` (`images.length = 3`) | `201 Created` | **PASS** |
+| 53 | Upload 6 files (exceeds `MAX_POST_IMAGES = 5`) | `POST /posts/13/images` (6× `images` files) | `400 Bad Request` | `400 Bad Request` (`"Too many files"`) | **PASS** |
+| 54 | Batch with 1 valid + 1 fake PNG | `POST /posts/:id/images` | `400 Bad Request` (nothing stored) | `400 Bad Request` *(e2e)* | **PASS** |
+| 55 | Wrong owner deleting an image | `DELETE /posts/:id/images/:imageId` (as Sophea) | `403 Forbidden` | `403 Forbidden` *(e2e)* | **PASS** |
+| 56 | Owner deletes 1 image + file removed from disk | `DELETE /posts/13/images/10` | `204 No Content` | `204 No Content` (`exists=False`) | **PASS** |
+| 57 | Delete post removes remaining image files | `DELETE /posts/13` | `204 No Content` | `204 No Content` (`exists=False`) | **PASS** |
+| 58 | Existing seeded post backfill preserved | `GET /posts/1` | `200 OK` (`images[0].url = /uploads/seed-post-1.jpg`) | `200 OK` | **PASS** |
+
+---
+
+## 9. Multi-Image Comment API Tests (`POST /comments/:id/images`, `DELETE /comments/:id/images/:imageId`)
+
+**Date:** December 28, 2026  
+**Migration:** `20261228072033_comment_images`  
+**Test Client:** Supertest e2e against `jomnouy_test` (with temporary uploads folder).
+
+### Summary Results Table
+
+| # | Test Case / Description | HTTP Request | Expected Status | Actual Status | Result |
+|---|---|---|---|---|---|
+| 59 | No token on comment image upload | `POST /comments/:id/images` | `401 Unauthorized` | `401 Unauthorized` | **PASS** |
+| 60 | Wrong member AND moderator on comment image upload | `POST /comments/:id/images` | `403 Forbidden` | `403 Forbidden` | **PASS** |
+| 61 | Upload 4 images (exceeds `MAX_COMMENT_IMAGES = 3`) | `POST /comments/:id/images` (4× files) | `400 Bad Request` (uniform JSON) | `400 Bad Request` | **PASS** |
+| 62 | Batch with 1 valid + 1 fake PNG | `POST /comments/:id/images` | `400 Bad Request` (nothing stored) | `400 Bad Request` | **PASS** |
+| 63 | Upload 2 valid PNG images to comment | `POST /comments/:id/images` (2× files) | `201 Created` (`images.length = 2`) | `201 Created` | **PASS** |
+| 64 | Moderator cannot delete another user's comment image | `DELETE /comments/:id/images/:imageId` | `403 Forbidden` | `403 Forbidden` | **PASS** |
+| 65 | Deleting parent comment removes parent + reply image files | `DELETE /comments/:parentId` | `204 No Content` (both files gone) | `204 No Content` | **PASS** |
+| 66 | Deleting post removes post + comment image files | `DELETE /posts/:id` | `204 No Content` (uploads count back to start) | `204 No Content` | **PASS** |

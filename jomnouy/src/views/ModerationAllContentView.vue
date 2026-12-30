@@ -228,7 +228,7 @@ async function handleBanAuthor(row: ContentRow) {
                   </RouterLink>
                   <button
                     type="button"
-                    class="btn btn-sm btn-danger-outline"
+                    class="btn btn-sm btn-danger"
                     :disabled="busyKey === row.key"
                     @click="handleDelete(row)"
                   >

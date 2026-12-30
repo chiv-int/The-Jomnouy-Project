@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import AppModal from '@/components/AppModal.vue'
 import ModerationNav from '@/components/ModerationNav.vue'
 import PaginationControls from '@/components/PaginationControls.vue'
 import SkeletonCard from '@/components/SkeletonCard.vue'
 import StatePanel from '@/components/StatePanel.vue'
 import { useReportsStore } from '@/stores/reports'
+import { useSessionStore } from '@/stores/session'
+import { formatFullDate, timeAgo } from '@/utils/timeAgo'
 import type { Report, ReportStatus } from '@/types'
 
 const store = useReportsStore()
+const session = useSessionStore()
 const route = useRoute()
 const router = useRouter()
 
@@ -17,6 +21,70 @@ const selectedId = ref<number | null>(null)
 const actionBusy = ref(false)
 const actionError = ref('')
 const actionNotice = ref('')
+
+// Local state for the "Warn author" dialog (never stored in Pinia; discarded on Cancel/Escape).
+const warnTarget = ref<Report | null>(null)
+const warnMessage = ref('')
+const warnSubmitted = ref(false)
+const warnSending = ref(false)
+const warnServerError = ref('')
+
+const warnTrimmedLength = computed(() => warnMessage.value.trim().length)
+const warnValidationError = computed(() => {
+  const len = warnTrimmedLength.value
+  return len >= 5 && len <= 300
+    ? ''
+    : 'Please write a message between 5 and 300 characters.'
+})
+const warnDescribedBy = computed(() =>
+  warnSubmitted.value && warnValidationError.value
+    ? 'warn-message-counter warn-message-error'
+    : 'warn-message-counter',
+)
+
+function canWarnReport(report: Report): boolean {
+  if (report.status !== 'pending') return false
+  const target = getTargetInfo(report)
+  return target.authorId === null || target.authorId !== session.currentUser?.id
+}
+
+function openWarnDialog(report: Report) {
+  actionError.value = ''
+  actionNotice.value = ''
+  warnTarget.value = report
+  warnMessage.value = ''
+  warnSubmitted.value = false
+  warnSending.value = false
+  warnServerError.value = ''
+}
+
+function closeWarnDialog() {
+  if (warnSending.value) return
+  warnTarget.value = null
+  warnMessage.value = ''
+  warnSubmitted.value = false
+  warnServerError.value = ''
+}
+
+async function submitWarning() {
+  if (!warnTarget.value) return
+  warnSubmitted.value = true
+  warnServerError.value = ''
+  if (warnValidationError.value) return
+
+  warnSending.value = true
+  try {
+    await store.warnAuthor(warnTarget.value.id, warnMessage.value.trim())
+    warnTarget.value = null
+    warnMessage.value = ''
+    warnSubmitted.value = false
+    actionNotice.value = 'Warning sent.'
+  } catch (e) {
+    warnServerError.value = e instanceof Error ? e.message : 'Could not send warning.'
+  } finally {
+    warnSending.value = false
+  }
+}
 
 const currentPage = computed(() => {
   const raw = Number(route.query.page)
@@ -112,9 +180,7 @@ function getTargetInfo(report: Report): {
 }
 
 function formatDate(iso: string): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return ''
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  return timeAgo(iso)
 }
 
 async function handleDismiss(report: Report) {
@@ -298,7 +364,7 @@ async function handleBanAuthor(report: Report) {
                       @{{ getReporterInfo(report.reporterId).username }}
                     </span>
                   </td>
-                  <td>{{ formatDate(report.createdAt) }}</td>
+                  <td :title="formatFullDate(report.createdAt)">{{ formatDate(report.createdAt) }}</td>
                 </tr>
               </tbody>
             </table>
@@ -332,7 +398,7 @@ async function handleBanAuthor(report: Report) {
               <span v-if="getTargetInfo(selectedReport).authorUsername" class="author-handle">
                 @{{ getTargetInfo(selectedReport).authorUsername }}
               </span>
-              · {{ formatDate(selectedReport.createdAt) }}
+              · <span :title="formatFullDate(selectedReport.createdAt)">{{ formatDate(selectedReport.createdAt) }}</span>
             </p>
           </div>
 
@@ -363,7 +429,7 @@ async function handleBanAuthor(report: Report) {
             </RouterLink>
             <button
               type="button"
-              class="btn btn-sm btn-danger-outline"
+              class="btn btn-sm btn-danger"
               :disabled="actionBusy"
               @click="handleDeleteContent(selectedReport)"
             >
@@ -378,6 +444,15 @@ async function handleBanAuthor(report: Report) {
               Ban author
             </button>
             <button
+              v-if="canWarnReport(selectedReport)"
+              type="button"
+              class="btn btn-sm"
+              :disabled="actionBusy"
+              @click="openWarnDialog(selectedReport)"
+            >
+              Warn author
+            </button>
+            <button
               v-if="selectedReport.status === 'pending'"
               type="button"
               class="btn btn-sm btn-subtle"
@@ -389,6 +464,57 @@ async function handleBanAuthor(report: Report) {
           </div>
         </aside>
       </div>
+
+      <AppModal
+        :open="warnTarget !== null"
+        title="Warn author"
+        title-id="warn-author-modal-title"
+        :busy="warnSending"
+        @close="closeWarnDialog"
+      >
+        <form class="stack" novalidate @submit.prevent="submitWarning">
+          <div class="report-details-field stack">
+            <label for="warn-author-message" class="report-details-label">
+              Message to the author
+            </label>
+            <textarea
+              id="warn-author-message"
+              v-model="warnMessage"
+              rows="4"
+              placeholder="Explain which rule was broken (5 to 300 characters)"
+              :disabled="warnSending"
+              :aria-describedby="warnDescribedBy"
+              :aria-invalid="warnSubmitted && Boolean(warnValidationError)"
+            ></textarea>
+            <span id="warn-message-counter" class="field-hint report-details-counter">
+              {{ warnTrimmedLength }} / 300 characters
+            </span>
+            <p
+              v-if="warnSubmitted && warnValidationError"
+              id="warn-message-error"
+              class="error"
+            >
+              {{ warnValidationError }}
+            </p>
+          </div>
+
+          <p v-if="warnServerError" class="error" role="alert">{{ warnServerError }}</p>
+
+          <div class="row end modal-actions">
+            <button
+              type="button"
+              class="btn"
+              :disabled="warnSending"
+              @click="closeWarnDialog"
+            >
+              Cancel
+            </button>
+            <button type="submit" class="btn btn-primary" :disabled="warnSending">
+              {{ warnSending ? 'Sending...' : 'Send warning' }}
+            </button>
+          </div>
+        </form>
+      </AppModal>
     </main>
   </div>
 </template>

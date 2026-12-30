@@ -36,7 +36,7 @@ async function main() {
   await prisma.$transaction(async (tx) => {
     // Keep the reset and all seed writes atomic.
     await tx.$executeRawUnsafe(
-      'TRUNCATE TABLE "Pin", "Report", "Comment", "Post", "User" RESTART IDENTITY CASCADE;',
+      'TRUNCATE TABLE "Notification", "Pin", "Report", "CommentImage", "Comment", "PostImage", "Post", "User" RESTART IDENTITY CASCADE;',
     );
 
     // 1. Seed Users (username is unique lowercase; passwords are hashed with argon2).
@@ -77,11 +77,20 @@ async function main() {
           title: post.title,
           content: post.content,
           category: post.category as Category,
-          imageUrl,
           isClosed: Boolean(post.isClosed),
           createdAt: new Date(post.createdAt),
         },
       });
+
+      if (imageUrl) {
+        await tx.postImage.create({
+          data: {
+            postId: post.id,
+            url: imageUrl,
+            position: 0,
+          },
+        });
+      }
     }
     console.log(`Seeded ${dbData.posts.length} posts`);
 
@@ -129,7 +138,16 @@ async function main() {
 
     // 6. Reset PostgreSQL ID sequences to the maximum ID in each table
     // so newly inserted rows never collide with seeded IDs.
-    const tables = ['User', 'Post', 'Comment', 'Report', 'Pin'];
+    const tables = [
+      'User',
+      'Post',
+      'PostImage',
+      'Comment',
+      'CommentImage',
+      'Report',
+      'Pin',
+      'Notification',
+    ];
     for (const table of tables) {
       await tx.$executeRawUnsafe(
         `SELECT setval(pg_get_serial_sequence('"${table}"', 'id'), COALESCE(MAX(id), 1), MAX(id) IS NOT NULL) FROM "${table}";`,

@@ -138,7 +138,7 @@ function isItemActive(item: NavItem): boolean {
       </div>
 
       <nav class="sidebar-nav">
-        <div class="sidebar-section-title">Feeds & Categories</div>
+        <div class="sidebar-section-title">Boards</div>
         <ul class="sidebar-list">
           <li v-for="item in navItems" :key="item.id">
             <RouterLink
@@ -151,8 +151,8 @@ function isItemActive(item: NavItem): boolean {
             >
               <span class="sidebar-icon-wrap">
                 <svg
-                  width="24"
-                  height="24"
+                  width="22"
+                  height="22"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"

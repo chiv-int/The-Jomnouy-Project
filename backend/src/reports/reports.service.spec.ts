@@ -1,10 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { ReportsService } from './reports.service.js';
 import { asPrismaService, createPrismaMock } from '../testing/prisma-mock.js';
 import {
   DARA,
+  MOD,
   makeComment,
+  makeNotification,
   makePost,
   makeReport,
 } from '../testing/fixtures.js';
@@ -196,5 +202,65 @@ describe('ReportsService', () => {
     prisma.report.findUnique.mockResolvedValueOnce(null);
     await expect(service.remove(999)).rejects.toThrow(NotFoundException);
     expect(prisma.report.delete).toHaveBeenCalledTimes(1);
+  });
+
+  it('warn creates a WARNING notification without reporter info and resolves the report', async () => {
+    prisma.report.findUnique.mockResolvedValueOnce(
+      makeReport({ id: 1, postId: 10, commentId: null, status: 'pending' }),
+    );
+    prisma.post.findUnique.mockResolvedValueOnce({ id: 10, userId: DARA.id });
+    prisma.notification.create.mockResolvedValueOnce(
+      makeNotification({ type: 'WARNING', actor: null, message: 'Please follow board rules.' }),
+    );
+    prisma.report.update.mockResolvedValueOnce(makeReport({ id: 1, status: 'resolved' }));
+
+    const result = await service.warn(1, { message: 'Please follow board rules.' }, MOD.id);
+
+    expect(result.report.status).toBe('resolved');
+    expect(result.notification.type).toBe('WARNING');
+    expect(result.notification.actor).toBeNull();
+    expect(result.notification).not.toHaveProperty('reporterId');
+    expect(prisma.notification.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          userId: DARA.id,
+          type: 'WARNING',
+          actorId: null,
+          postId: 10,
+          commentId: null,
+          message: 'Please follow board rules.',
+        },
+      }),
+    );
+  });
+
+  it('warn rejects non-pending (409), self-warning (400), and missing report/target (404)', async () => {
+    prisma.report.findUnique.mockResolvedValueOnce(null);
+    await expect(service.warn(999, { message: 'Valid warning' }, MOD.id)).rejects.toThrow(
+      NotFoundException,
+    );
+
+    prisma.report.findUnique.mockResolvedValueOnce(
+      makeReport({ id: 1, status: 'resolved' }),
+    );
+    await expect(service.warn(1, { message: 'Valid warning' }, MOD.id)).rejects.toThrow(
+      ConflictException,
+    );
+
+    prisma.report.findUnique.mockResolvedValueOnce(
+      makeReport({ id: 2, postId: 10, commentId: null, status: 'pending' }),
+    );
+    prisma.post.findUnique.mockResolvedValueOnce({ id: 10, userId: MOD.id });
+    await expect(service.warn(2, { message: 'Valid warning' }, MOD.id)).rejects.toThrow(
+      BadRequestException,
+    );
+
+    prisma.report.findUnique.mockResolvedValueOnce(
+      makeReport({ id: 3, postId: null, commentId: 77, status: 'pending' }),
+    );
+    prisma.comment.findUnique.mockResolvedValueOnce(null);
+    await expect(service.warn(3, { message: 'Valid warning' }, MOD.id)).rejects.toThrow(
+      NotFoundException,
+    );
   });
 });

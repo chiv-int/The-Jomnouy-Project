@@ -12,10 +12,11 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ReportsService } from './reports.service.js';
 import { CreateReportDto } from './dto/create-report.dto.js';
 import { UpdateReportDto } from './dto/update-report.dto.js';
+import { WarnReportDto } from './dto/warn-report.dto.js';
 import { ListReportsQuery } from './dto/list-reports.query.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { Roles, RolesGuard } from '../auth/roles.js';
@@ -58,6 +59,20 @@ export class ReportsController {
     @Body() dto: UpdateReportDto,
   ) {
     return this.reportsService.update(id, dto);
+  }
+
+  @Post(':id/warn')
+  @ApiOperation({
+    summary: 'Send a warning to the reported content author and resolve the report (moderators only)',
+  })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(['moderator'])
+  warn(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: WarnReportDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.reportsService.warn(id, dto, user.id);
   }
 
   @Delete(':id')

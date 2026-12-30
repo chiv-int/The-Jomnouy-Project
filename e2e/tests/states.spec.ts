@@ -35,7 +35,7 @@ test('error panel with Try again appears on first 500, then real posts load on r
   await expect(retryBtn).toBeVisible()
 
   await retryBtn.click()
-  await expect(page.getByRole('heading', { level: 3 }).first()).toBeVisible()
+  await expect(page.getByRole('main').getByRole('heading', { level: 2 }).first()).toBeVisible()
   await expect(page.getByText('Something went wrong')).toHaveCount(0)
 })
 
@@ -67,7 +67,7 @@ test('expired token gets 401 on /auth/me, clears localStorage, shows Log in, and
     expect(meRes.status()).toBe(401)
 
     await expect(page.getByRole('link', { name: 'Log in' })).toBeVisible()
-    await expect(page.getByRole('heading', { level: 3 }).first()).toBeVisible()
+    await expect(page.getByRole('main').getByRole('heading', { level: 2 }).first()).toBeVisible()
 
     const storedToken = await page.evaluate(() => localStorage.getItem('jomnouy-token'))
     expect(storedToken).toBeNull()

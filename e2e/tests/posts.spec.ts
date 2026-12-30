@@ -26,7 +26,9 @@ test('pin from menu moves post first on board and own profile, hidden on another
 
     // On the home board for Member B, the pinned post appears first
     await pageB.goto('/')
-    await expect(pageB.getByRole('heading', { level: 3 }).first()).toHaveText(post.title)
+    await expect(pageB.getByRole('main').getByRole('heading', { level: 2 }).first()).toHaveText(
+      post.title,
+    )
 
     // On Member B's own profile (id 2), it appears under Pinned posts with Unpin option
     await pageB.goto('/users/2')

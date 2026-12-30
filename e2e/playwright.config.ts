@@ -38,13 +38,14 @@ export default defineConfig({
       },
     },
     {
-      command: `npm run dev -- --port ${WEB_PORT}`,
+      command: `npm run dev -- --port ${WEB_PORT} --bypass-lock`,
       cwd: '../jomnouy',
       url: WEB_URL,
       reuseExistingServer: false,
       timeout: 60_000,
       env: {
         VITE_API_URL: API_URL,
+        VITE_NOTIFICATION_POLL_MS: '1000',
       },
     },
   ],

@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
+import ImageCarousel from '@/components/ImageCarousel.vue'
+import ImagePicker from '@/components/ImagePicker.vue'
+import ImageViewerModal from '@/components/ImageViewerModal.vue'
 import SkeletonCard from '@/components/SkeletonCard.vue'
 import StatePanel from '@/components/StatePanel.vue'
 import ItemActionsMenu from '@/components/ItemActionsMenu.vue'
@@ -14,7 +17,10 @@ import { BASE_URL } from '@/api/http'
 import { useCommentThread } from '@/composables/useCommentThread'
 import { usePostsStore } from '@/stores/posts'
 import { useSessionStore } from '@/stores/session'
-import type { PostComment } from '@/types'
+import { formatFullDate, timeAgo } from '@/utils/timeAgo'
+import type { PostComment, PostImage } from '@/types'
+
+const MAX_COMMENT_IMAGES = 3
 
 const store = usePostsStore()
 const session = useSessionStore()
@@ -31,49 +37,16 @@ const id = computed(() => Number(route.params.id))
 const commentBoxRef = ref<HTMLElement | null>(null)
 const commentInputRef = ref<HTMLTextAreaElement | null>(null)
 const commentText = ref('')
-const commentFile = ref<File | null>(null)
-const commentPreviewUrl = ref<string | null>(null)
-const commentFileError = ref('')
+const commentFiles = ref<File[]>([])
 const commentSubmitted = ref(false)
 const commentBusy = ref(false)
 const commentError = ref('')
-
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024
-const ALLOWED_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp']
-
-function clearCommentFile() {
-  if (commentPreviewUrl.value) {
-    URL.revokeObjectURL(commentPreviewUrl.value)
-    commentPreviewUrl.value = null
-  }
-  commentFile.value = null
-  commentFileError.value = ''
-}
-
-function onCommentFileChange(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  clearCommentFile()
-  if (!file) return
-  if (!ALLOWED_MIME_TYPES.includes(file.type)) {
-    commentFileError.value = 'Only PNG, JPEG, or WebP images are allowed.'
-    input.value = ''
-    return
-  }
-  if (file.size > MAX_IMAGE_BYTES) {
-    commentFileError.value = 'Image must be 5 MB or smaller.'
-    input.value = ''
-    return
-  }
-  commentFile.value = file
-  commentPreviewUrl.value = URL.createObjectURL(file)
-}
-
-onUnmounted(clearCommentFile)
+const commentNotice = ref('')
 
 // Local reply box state: only one reply box can be open at a time.
 const replyingToId = ref<number | null>(null)
 const replyText = ref('')
+const replyFiles = ref<File[]>([])
 const replySubmitted = ref(false)
 const replyBusy = ref(false)
 const replyError = ref('')
@@ -81,6 +54,41 @@ const replyError = ref('')
 const actionBusy = ref(false)
 const actionError = ref('')
 const actionNotice = ref('')
+const uploadWarningDismissed = ref(false)
+// Shared image viewer modal state for both post and comment images (null means closed).
+const viewerState = ref<{
+  images: PostImage[]
+  index: number
+  label: string
+} | null>(null)
+
+const showImageUploadWarning = computed(
+  () => !uploadWarningDismissed.value && route.query.imageUploadFailed === '1',
+)
+
+const postImages = computed(() => store.currentPost?.images ?? [])
+
+function openImageViewer(images: PostImage[], index: number, label: string) {
+  viewerState.value = { images, index, label }
+}
+
+function openPostImageViewer(index: number) {
+  if (!store.currentPost) return
+  openImageViewer(postImages.value, index, `for the post ${store.currentPost.title}`)
+}
+
+function closeImageViewer() {
+  viewerState.value = null
+}
+
+function setViewerIndex(index: number) {
+  if (!viewerState.value) return
+  viewerState.value = { ...viewerState.value, index }
+}
+
+function handlePostEditSaved() {
+  uploadWarningDismissed.value = true
+}
 
 // Local modal state (only one dialog can be open at a time; never stored in Pinia).
 const isEditingPost = ref(false)
@@ -104,16 +112,19 @@ const isPinned = computed(() =>
   store.currentPost ? store.isPinned(store.currentPost.id) : false,
 )
 
-const formattedDate = computed(() => {
-  if (!store.currentPost) return ''
-  const date = new Date(store.currentPost.createdAt)
-  if (Number.isNaN(date.getTime())) return ''
-  return date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
-})
+const relativeDate = computed(() =>
+  store.currentPost ? timeAgo(store.currentPost.createdAt) : '',
+)
+const fullDate = computed(() =>
+  store.currentPost ? formatFullDate(store.currentPost.createdAt) : '',
+)
 
 function load() {
   actionError.value = ''
   actionNotice.value = ''
+  commentNotice.value = ''
+  uploadWarningDismissed.value = false
+  viewerState.value = null
   isEditingPost.value = false
   editingComment.value = null
   deleteTarget.value = null
@@ -135,6 +146,20 @@ watch(
 )
 
 watch(id, load, { immediate: true })
+
+// When navigating from a notification link like /posts/3#comment-12, scroll to that comment once loaded.
+watch(
+  [() => route.hash, () => store.comments.length],
+  async ([hash]) => {
+    if (!hash || !hash.startsWith('#comment-')) return
+    await nextTick()
+    const target = document.getElementById(hash.slice(1))
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }
+  },
+  { immediate: true },
+)
 
 function scrollToComments() {
   commentBoxRef.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
@@ -180,6 +205,7 @@ function openReplyBox(parentId: number) {
   }
   replyingToId.value = parentId
   replyText.value = ''
+  replyFiles.value = []
   replySubmitted.value = false
   replyError.value = ''
 }
@@ -187,6 +213,7 @@ function openReplyBox(parentId: number) {
 function closeReplyBox() {
   replyingToId.value = null
   replyText.value = ''
+  replyFiles.value = []
   replySubmitted.value = false
   replyError.value = ''
 }
@@ -194,12 +221,21 @@ function closeReplyBox() {
 async function submitReply(parentId: number) {
   replySubmitted.value = true
   replyError.value = ''
+  commentNotice.value = ''
   const text = replyText.value.trim()
   if (!text || !store.currentPost) return
 
   replyBusy.value = true
   try {
-    await store.addComment(store.currentPost.id, text, parentId)
+    const created = await store.addComment(store.currentPost.id, text, parentId)
+    if (replyFiles.value.length > 0) {
+      try {
+        await store.uploadCommentImages(created.id, replyFiles.value)
+      } catch {
+        // Keep the posted reply and inform the user they can attach images with Edit.
+        commentNotice.value = 'Your comment was posted, but the images could not be uploaded.'
+      }
+    }
     closeReplyBox()
   } catch (e) {
     replyError.value = e instanceof Error ? e.message : 'Could not post reply.'
@@ -249,17 +285,23 @@ async function confirmDelete() {
 async function submitComment() {
   commentSubmitted.value = true
   commentError.value = ''
+  commentNotice.value = ''
   const text = commentText.value.trim()
-  if (!text || !store.currentPost || commentFileError.value) return
+  if (!text || !store.currentPost) return
 
   commentBusy.value = true
   try {
     const created = await store.addComment(store.currentPost.id, text)
-    if (commentFile.value) {
-      await store.uploadCommentImage(created.id, commentFile.value)
+    if (commentFiles.value.length > 0) {
+      try {
+        await store.uploadCommentImages(created.id, commentFiles.value)
+      } catch {
+        // Keep the posted comment and tell the user they can retry with Edit.
+        commentNotice.value = 'Your comment was posted, but the images could not be uploaded.'
+      }
     }
     commentText.value = ''
-    clearCommentFile()
+    commentFiles.value = []
     commentSubmitted.value = false
   } catch (e) {
     commentError.value = e instanceof Error ? e.message : 'Could not post comment.'
@@ -270,7 +312,7 @@ async function submitComment() {
 </script>
 
 <template>
-  <div class="page narrow stack">
+  <div class="page detail-page stack">
     <div>
       <RouterLink
         :to="{ name: 'home' }"
@@ -308,9 +350,20 @@ async function submitComment() {
     <template v-else-if="store.currentPost">
       <article class="box pad stack detail-card">
         <div class="card-top-row">
-          <div class="row">
-            <span v-if="isPinned" class="tag pinned-badge">Pinned</span>
+          <div class="row post-meta">
             <span class="tag">{{ store.currentPost.category }}</span>
+            <span class="muted post-author">
+              Posted by
+              <RouterLink :to="{ name: 'profile', params: { id: store.currentPost.userId } }">
+                {{ store.currentPost.author.displayName }}
+              </RouterLink>
+              <span class="author-handle">@{{ store.currentPost.author.username }}</span>
+              <span v-if="isOwner"> · You</span>
+              <template v-if="relativeDate">
+                · <span :title="fullDate">{{ relativeDate }}</span>
+              </template>
+            </span>
+            <span v-if="isPinned" class="tag pinned-badge">Pinned</span>
             <span
               v-if="store.currentPost.isClosed && store.currentPost.category !== 'Question'"
               class="tag closed-badge"
@@ -335,32 +388,18 @@ async function submitComment() {
           />
         </div>
 
-        <h1>{{ store.currentPost.title }}</h1>
+        <h1 class="detail-title">{{ store.currentPost.title }}</h1>
 
-        <div class="detail-author-row">
-          <RouterLink
-            :to="{ name: 'profile', params: { id: store.currentPost.userId } }"
-            class="detail-author-avatar"
-          >
-            {{ store.currentPost.author.displayName.charAt(0) }}
-          </RouterLink>
-          <div>
-            <div class="detail-author-name">
-              <RouterLink :to="{ name: 'profile', params: { id: store.currentPost.userId } }">
-                {{ store.currentPost.author.displayName }}
-              </RouterLink>
-              <span class="author-handle">@{{ store.currentPost.author.username }}</span>
-              <span v-if="isOwner" class="muted"> · You</span>
-            </div>
-            <div v-if="formattedDate" class="muted detail-date">{{ formattedDate }}</div>
-          </div>
-        </div>
+        <p v-if="showImageUploadWarning" class="inline-warning-msg" role="alert">
+          Your post was published, but the images could not be uploaded. You can add them with Edit.
+        </p>
 
-        <img
-          v-if="store.currentPost.imageUrl"
-          :src="`${BASE_URL}${store.currentPost.imageUrl}`"
-          :alt="store.currentPost.title"
-          class="detail-image-real"
+        <ImageCarousel
+          v-if="postImages.length > 0"
+          :images="postImages"
+          :title="store.currentPost.title"
+          :height="560"
+          @open="openPostImageViewer"
         />
 
         <p class="detail-content">{{ store.currentPost.content }}</p>
@@ -427,54 +466,24 @@ async function submitComment() {
           <p v-if="commentSubmitted && !commentText.trim()" class="error">
             Comment cannot be empty.
           </p>
-          <div v-if="commentPreviewUrl" class="comment-preview-wrap">
-            <img
-              :src="commentPreviewUrl"
-              alt="Selected comment image preview"
-              class="comment-image-preview"
-            />
-            <button
-              type="button"
-              class="btn btn-sm"
-              :disabled="commentBusy"
-              @click="clearCommentFile"
-            >
-              Remove image
-            </button>
-          </div>
-          <p v-if="commentFileError" class="error" role="alert">{{ commentFileError }}</p>
+          <ImagePicker
+            v-model="commentFiles"
+            :max="MAX_COMMENT_IMAGES"
+            :disabled="commentBusy"
+            input-id="new-comment-images"
+            label="Images (optional)"
+          />
           <p v-if="commentError" class="error" role="alert">{{ commentError }}</p>
           <div class="comment-box-footer">
-            <label class="btn-attach-image" title="Attach PNG, JPEG, or WebP (max 5 MB)">
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                class="sr-only"
-                :disabled="commentBusy"
-                @change="onCommentFileChange"
-              />
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-                <circle cx="8.5" cy="8.5" r="1.5" />
-                <polyline points="21 15 16 10 5 21" />
-              </svg>
-              <span>Add image</span>
-            </label>
             <button type="submit" class="btn btn-primary btn-comment" :disabled="commentBusy">
-              {{ commentBusy ? 'Posting…' : 'Post comment' }}
+              {{ commentBusy ? 'Posting...' : 'Post comment' }}
             </button>
           </div>
         </form>
+
+        <p v-if="commentNotice" class="inline-warning-msg" role="alert">
+          {{ commentNotice }}
+        </p>
 
         <div v-else ref="commentBoxRef" class="notice">
           <RouterLink :to="{ name: 'login', query: { redirect: route.fullPath } }">
@@ -488,6 +497,7 @@ async function submitComment() {
         <!-- Single v-for rendering the depth-first ordered thread, visual indent capped at 3 levels -->
         <div
           v-for="item in threadedComments"
+          :id="`comment-${item.comment.id}`"
           :key="item.comment.id"
           class="comment"
           :class="{ 'comment-reply': item.depth > 0 }"
@@ -498,14 +508,24 @@ async function submitComment() {
           </p>
 
           <div class="comment-header">
-            <div class="comment-author-wrap">
+            <div class="comment-author-row">
               <RouterLink
                 :to="{ name: 'profile', params: { id: item.comment.userId } }"
-                class="comment-author"
+                class="comment-avatar"
+                aria-hidden="true"
+                tabindex="-1"
               >
-                {{ item.comment.author.displayName }}
+                {{ item.comment.author.displayName.charAt(0) }}
               </RouterLink>
-              <span class="author-handle">@{{ item.comment.author.username }}</span>
+              <div class="comment-author-wrap">
+                <RouterLink
+                  :to="{ name: 'profile', params: { id: item.comment.userId } }"
+                  class="comment-author"
+                >
+                  {{ item.comment.author.displayName }}
+                </RouterLink>
+                <span class="author-handle">@{{ item.comment.author.username }}</span>
+              </div>
             </div>
 
             <ItemActionsMenu
@@ -521,12 +541,25 @@ async function submitComment() {
           </div>
 
           <p class="comment-body">{{ item.comment.content }}</p>
-          <img
-            v-if="item.comment.imageUrl"
-            :src="`${BASE_URL}${item.comment.imageUrl}`"
-            :alt="`Image attached by ${item.comment.author.displayName}`"
-            class="comment-image"
-          />
+          <div v-if="item.comment.images.length > 0" class="comment-images-row">
+            <button
+              v-for="(img, imgIdx) in item.comment.images"
+              :key="img.id"
+              type="button"
+              class="comment-image-btn"
+              :aria-label="`Open image ${imgIdx + 1} of ${item.comment.images.length} for comment by ${item.comment.author.displayName}`"
+              @click="openImageViewer(item.comment.images, imgIdx, `for comment by ${item.comment.author.displayName}`)"
+            >
+              <img
+                :src="`${BASE_URL}${img.url}`"
+                :alt="`Image ${imgIdx + 1} of ${item.comment.images.length} for comment by ${item.comment.author.displayName}`"
+                class="comment-image-thumb"
+                loading="lazy"
+                width="120"
+                height="90"
+              />
+            </button>
+          </div>
 
           <div v-if="session.isLoggedIn" class="comment-footer">
             <button
@@ -557,6 +590,13 @@ async function submitComment() {
             <p v-if="replySubmitted && !replyText.trim()" class="error">
               Reply content is required.
             </p>
+            <ImagePicker
+              v-model="replyFiles"
+              :max="MAX_COMMENT_IMAGES"
+              :disabled="replyBusy"
+              :input-id="`reply-images-${item.comment.id}`"
+              label="Images (optional)"
+            />
             <p v-if="replyError" class="error" role="alert">{{ replyError }}</p>
             <div class="row end">
               <button
@@ -576,10 +616,21 @@ async function submitComment() {
       </section>
 
       <!-- Modals owned locally by PostDetailView -->
+      <ImageViewerModal
+        :open="viewerState !== null"
+        :images="viewerState?.images ?? []"
+        :index="viewerState?.index ?? 0"
+        :label="viewerState?.label ?? ''"
+        title-id="image-viewer-title"
+        @close="closeImageViewer"
+        @change-index="setViewerIndex"
+      />
+
       <EditPostModal
         :open="isEditingPost"
         :post="store.currentPost"
         @close="isEditingPost = false"
+        @saved="handlePostEditSaved"
       />
 
       <EditCommentModal

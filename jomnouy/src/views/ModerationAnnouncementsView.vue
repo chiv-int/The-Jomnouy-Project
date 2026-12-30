@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import ModerationNav from '@/components/ModerationNav.vue'
 import StatePanel from '@/components/StatePanel.vue'
 import { useReportsStore } from '@/stores/reports'
+import { formatFullDate, timeAgo } from '@/utils/timeAgo'
 import type { Announcement } from '@/types'
 
 const store = useReportsStore()
@@ -57,9 +58,7 @@ function resetEditor() {
 }
 
 function formatDate(iso: string): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return ''
-  return date.toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })
+  return timeAgo(iso)
 }
 </script>
 
@@ -195,7 +194,7 @@ function formatDate(iso: string): string {
           <p class="muted">{{ item.message }}</p>
 
           <div class="ann-list-bottom">
-            <span class="muted">{{ item.authorName }} · {{ formatDate(item.createdAt) }}</span>
+            <span class="muted">{{ item.authorName }} · <span :title="formatFullDate(item.createdAt)">{{ formatDate(item.createdAt) }}</span></span>
             <div class="row">
               <button type="button" class="btn btn-sm" @click="startEdit(item)">Edit</button>
               <button
@@ -207,7 +206,7 @@ function formatDate(iso: string): string {
               </button>
               <button
                 type="button"
-                class="btn btn-sm btn-danger-outline"
+                class="btn btn-sm btn-danger"
                 @click="store.deleteAnnouncement(item.id)"
               >
                 Delete

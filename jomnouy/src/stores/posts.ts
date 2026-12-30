@@ -169,19 +169,42 @@ export const usePostsStore = defineStore('posts', () => {
     return created
   }
 
-  async function uploadPostImage(id: number, file: File) {
-    const updated = await postsApi.uploadImage(id, file)
-    const idx = posts.value.findIndex((p) => p.id === id)
+  function syncPost(updated: Post) {
+    const idx = posts.value.findIndex((p) => p.id === updated.id)
     if (idx !== -1) posts.value[idx] = updated
-    if (currentPost.value?.id === id) currentPost.value = updated
+    if (currentPost.value?.id === updated.id) currentPost.value = updated
+  }
+
+  async function refreshPost(id: number) {
+    const updated = await postsApi.get(id)
+    syncPost(updated)
     return updated
+  }
+
+  async function uploadPostImages(id: number, files: File[]) {
+    const updated = await postsApi.uploadImages(id, files)
+    syncPost(updated)
+    return updated
+  }
+
+  async function deletePostImage(postId: number, imageId: number) {
+    await postsApi.deleteImage(postId, imageId)
+    // Remove locally right away so the store matches the server even if a later edit step fails.
+    const listPost = posts.value.find((p) => p.id === postId)
+    if (listPost) {
+      listPost.images = listPost.images.filter((img) => img.id !== imageId)
+    }
+    if (currentPost.value?.id === postId) {
+      currentPost.value = {
+        ...currentPost.value,
+        images: currentPost.value.images.filter((img) => img.id !== imageId),
+      }
+    }
   }
 
   async function updatePost(id: number, data: UpdatePost) {
     const updated = await postsApi.update(id, data)
-    const idx = posts.value.findIndex((p) => p.id === id)
-    if (idx !== -1) posts.value[idx] = updated
-    if (currentPost.value?.id === id) currentPost.value = updated
+    syncPost(updated)
     return updated
   }
 
@@ -202,17 +225,37 @@ export const usePostsStore = defineStore('posts', () => {
     return created
   }
 
-  async function uploadCommentImage(commentId: number, file: File) {
-    const updated = await commentsApi.uploadImage(commentId, file)
-    const idx = comments.value.findIndex((c) => c.id === commentId)
+  function syncComment(updated: PostComment) {
+    const idx = comments.value.findIndex((c) => c.id === updated.id)
     if (idx !== -1) comments.value[idx] = updated
+  }
+
+  async function refreshComment(commentId: number) {
+    if (currentPost.value) {
+      comments.value = await commentsApi.listForPost(currentPost.value.id)
+      const found = comments.value.find((c) => c.id === commentId)
+      if (found) return found
+    }
+    throw new Error('Could not refresh comment.')
+  }
+
+  async function uploadCommentImages(commentId: number, files: File[]) {
+    const updated = await commentsApi.uploadImages(commentId, files)
+    syncComment(updated)
     return updated
+  }
+
+  async function deleteCommentImage(commentId: number, imageId: number) {
+    await commentsApi.deleteImage(commentId, imageId)
+    const target = comments.value.find((c) => c.id === commentId)
+    if (target) {
+      target.images = target.images.filter((img) => img.id !== imageId)
+    }
   }
 
   async function updateComment(commentId: number, content: string) {
     const updated = await commentsApi.update(commentId, { content })
-    const idx = comments.value.findIndex((c) => c.id === commentId)
-    if (idx !== -1) comments.value[idx] = updated
+    syncComment(updated)
     return updated
   }
 
@@ -253,11 +296,15 @@ export const usePostsStore = defineStore('posts', () => {
     removePinLocal,
     getCommentCount,
     addPost,
-    uploadPostImage,
+    refreshPost,
+    uploadPostImages,
+    deletePostImage,
     updatePost,
     deletePost,
     addComment,
-    uploadCommentImage,
+    refreshComment,
+    uploadCommentImages,
+    deleteCommentImage,
     updateComment,
     deleteComment,
     submitReport,

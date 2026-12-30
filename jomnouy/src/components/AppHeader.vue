@@ -3,6 +3,7 @@ import { onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import AccountMenu from '@/components/AccountMenu.vue'
+import NotificationBell from '@/components/NotificationBell.vue'
 import { useSessionStore } from '@/stores/session'
 
 defineProps<{
@@ -154,6 +155,8 @@ function submitSearch() {
         <RouterLink :to="{ name: 'post-new' }" class="btn btn-primary btn-new-post">
           + New post
         </RouterLink>
+
+        <NotificationBell />
 
         <AccountMenu />
       </template>

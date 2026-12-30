@@ -1,5 +1,5 @@
 import { http } from '@/api/http'
-import type { NewReport, PageResult, Report, ReportStatus } from '@/types'
+import type { NewReport, NotificationItem, PageResult, Report, ReportStatus } from '@/types'
 
 export interface ReportFilters {
   status?: ReportStatus
@@ -48,6 +48,17 @@ export const reportsApi = {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status }),
+    })
+  },
+
+  warn(
+    id: number,
+    message: string,
+  ): Promise<{ report: Report; notification: NotificationItem }> {
+    return http<{ report: Report; notification: NotificationItem }>(`/reports/${id}/warn`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message }),
     })
   },
 

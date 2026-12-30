@@ -2,6 +2,8 @@
 const DEFAULT_PORT = 3000;
 const DEFAULT_AUTH_RATE_LIMIT = 5;
 const DEFAULT_MAX_IMAGE_MB = 5;
+const DEFAULT_MAX_POST_IMAGES = 5;
+const DEFAULT_MAX_COMMENT_IMAGES = 3;
 
 function parseEnvBoolean(
   name: string,
@@ -62,6 +64,34 @@ export function validateEnv(config: Record<string, unknown>) {
     throw new Error('MAX_IMAGE_MB must be a valid integer between 1 and 20');
   }
 
+  const rawMaxPostImages = config.MAX_POST_IMAGES;
+  const maxPostImages =
+    rawMaxPostImages === undefined || rawMaxPostImages === ''
+      ? DEFAULT_MAX_POST_IMAGES
+      : Number(rawMaxPostImages);
+  if (
+    !Number.isInteger(maxPostImages) ||
+    maxPostImages < 1 ||
+    maxPostImages > 10
+  ) {
+    throw new Error('MAX_POST_IMAGES must be a valid integer between 1 and 10');
+  }
+
+  const rawMaxCommentImages = config.MAX_COMMENT_IMAGES;
+  const maxCommentImages =
+    rawMaxCommentImages === undefined || rawMaxCommentImages === ''
+      ? DEFAULT_MAX_COMMENT_IMAGES
+      : Number(rawMaxCommentImages);
+  if (
+    !Number.isInteger(maxCommentImages) ||
+    maxCommentImages < 1 ||
+    maxCommentImages > 10
+  ) {
+    throw new Error(
+      'MAX_COMMENT_IMAGES must be a valid integer between 1 and 10',
+    );
+  }
+
   return {
     ...config,
     PORT: port,
@@ -73,6 +103,8 @@ export function validateEnv(config: Record<string, unknown>) {
     TRUST_PROXY: trustProxy,
     SWAGGER_ENABLED: swaggerEnabled,
     MAX_IMAGE_MB: maxImageMb,
+    MAX_POST_IMAGES: maxPostImages,
+    MAX_COMMENT_IMAGES: maxCommentImages,
     UPLOAD_DIR:
       typeof config.UPLOAD_DIR === 'string' && config.UPLOAD_DIR.trim()
         ? config.UPLOAD_DIR.trim()

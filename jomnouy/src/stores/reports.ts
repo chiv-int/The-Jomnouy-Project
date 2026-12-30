@@ -139,18 +139,29 @@ export const useReportsStore = defineStore('reports', () => {
 
   async function setReportStatus(reportId: number, status: ReportStatus) {
     const updated = await reportsApi.updateStatus(reportId, status)
+    applyReportUpdate(reportId, updated)
+    return updated
+  }
+
+  function applyReportUpdate(reportId: number, updated: Report) {
     const previous = reports.value.find((r) => r.id === reportId)
-    if (previous && previous.status !== status) {
+    if (previous && previous.status !== updated.status) {
       if (previous.status === 'pending') pendingTotal.value = Math.max(0, pendingTotal.value - 1)
       if (previous.status === 'resolved') resolvedTotal.value = Math.max(0, resolvedTotal.value - 1)
       if (previous.status === 'dismissed') dismissedTotal.value = Math.max(0, dismissedTotal.value - 1)
-      if (status === 'pending') pendingTotal.value += 1
-      if (status === 'resolved') resolvedTotal.value += 1
-      if (status === 'dismissed') dismissedTotal.value += 1
+      if (updated.status === 'pending') pendingTotal.value += 1
+      if (updated.status === 'resolved') resolvedTotal.value += 1
+      if (updated.status === 'dismissed') dismissedTotal.value += 1
+      reportsTotal.value = Math.max(0, reportsTotal.value - 1)
     }
     const idx = reports.value.findIndex((r) => r.id === reportId)
     if (idx !== -1) reports.value[idx] = updated
-    return updated
+  }
+
+  async function warnAuthor(reportId: number, message: string) {
+    const result = await reportsApi.warn(reportId, message)
+    applyReportUpdate(reportId, result.report)
+    return result
   }
 
   async function deleteReportedContent(report: Report) {
@@ -293,6 +304,7 @@ export const useReportsStore = defineStore('reports', () => {
     loadReports,
     loadBannedUsers,
     setReportStatus,
+    warnAuthor,
     deleteReportedContent,
     deletePost,
     deleteComment,

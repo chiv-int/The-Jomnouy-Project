@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -7,7 +8,16 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateReportDto } from './dto/create-report.dto.js';
 import { UpdateReportDto } from './dto/update-report.dto.js';
 import { ListReportsQuery } from './dto/list-reports.query.js';
-import { Prisma, ReportStatus } from '../generated/prisma/client.js';
+import type { WarnReportDto } from './dto/warn-report.dto.js';
+import {
+  NotificationType,
+  Prisma,
+  ReportStatus,
+} from '../generated/prisma/client.js';
+import {
+  NOTIFICATION_SELECT,
+  formatNotification,
+} from '../notifications/notifications.service.js';
 
 @Injectable()
 export class ReportsService {
@@ -108,6 +118,75 @@ export class ReportsService {
       data: {
         status: dto.status as ReportStatus,
       },
+    });
+  }
+
+  async warn(id: number, dto: WarnReportDto, moderatorId: number) {
+    // Run lookup, warning creation, and report resolution in ONE atomic transaction.
+    return this.prisma.$transaction(async (tx) => {
+      const report = await tx.report.findUnique({ where: { id } });
+      if (!report) {
+        throw new NotFoundException(`Report ${id} not found`);
+      }
+      if (report.status !== ReportStatus.pending) {
+        throw new ConflictException('Only pending reports can be warned.');
+      }
+
+      let authorId: number;
+      let targetPostId: number | null = null;
+      let targetCommentId: number | null = null;
+
+      if (report.postId !== null) {
+        const post = await tx.post.findUnique({
+          where: { id: report.postId },
+          select: { id: true, userId: true },
+        });
+        if (!post) {
+          throw new NotFoundException(`Post ${report.postId} not found`);
+        }
+        authorId = post.userId;
+        targetPostId = post.id;
+      } else if (report.commentId !== null) {
+        const comment = await tx.comment.findUnique({
+          where: { id: report.commentId },
+          select: { id: true, postId: true, userId: true },
+        });
+        if (!comment) {
+          throw new NotFoundException(`Comment ${report.commentId} not found`);
+        }
+        authorId = comment.userId;
+        targetPostId = comment.postId;
+        targetCommentId = comment.id;
+      } else {
+        throw new NotFoundException(`Target for report ${id} not found`);
+      }
+
+      if (authorId === moderatorId) {
+        throw new BadRequestException('You cannot warn yourself.');
+      }
+
+      // actorId is intentionally null so the warning never exposes who reported or moderated.
+      const notification = await tx.notification.create({
+        data: {
+          userId: authorId,
+          type: NotificationType.WARNING,
+          actorId: null,
+          postId: targetPostId,
+          commentId: targetCommentId,
+          message: dto.message,
+        },
+        select: NOTIFICATION_SELECT,
+      });
+
+      const resolvedReport = await tx.report.update({
+        where: { id },
+        data: { status: ReportStatus.resolved },
+      });
+
+      return {
+        report: resolvedReport,
+        notification: formatNotification(notification),
+      };
     });
   }
 

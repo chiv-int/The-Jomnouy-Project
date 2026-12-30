@@ -1,8 +1,8 @@
 import 'dotenv/config';
 import { execSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { Test, TestingModule } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
@@ -33,7 +33,7 @@ describe('Jomnouy API (e2e against PostgreSQL)', () => {
 
   async function resetDb() {
     await prisma.$executeRawUnsafe(
-      'TRUNCATE TABLE "Pin", "Report", "Comment", "Post", "User" RESTART IDENTITY CASCADE;',
+      'TRUNCATE TABLE "Notification", "Pin", "Report", "CommentImage", "Comment", "PostImage", "Post", "User" RESTART IDENTITY CASCADE;',
     );
     await prisma.user.createMany({
       data: [
@@ -271,9 +271,11 @@ describe('Jomnouy API (e2e against PostgreSQL)', () => {
       })
       .expect(201);
 
-    expect(uploaded.body.imageUrl).toMatch(/^\/uploads\/.+\.png$/);
+    expect(uploaded.body).not.toHaveProperty('imageUrl');
+    expect(uploaded.body.images).toHaveLength(1);
+    expect(uploaded.body.images[0].url).toMatch(/^\/uploads\/.+\.png$/);
     await request(app.getHttpServer())
-      .get(uploaded.body.imageUrl as string)
+      .get(uploaded.body.images[0].url as string)
       .expect(200);
   });
 
@@ -712,9 +714,415 @@ describe('Jomnouy API (e2e against PostgreSQL)', () => {
       .attach('image', TINY_PNG, { filename: 'c.png', contentType: 'image/png' })
       .expect(201);
 
-    expect(uploaded.body.imageUrl).toMatch(/^\/uploads\/.+\.png$/);
+    expect(uploaded.body.images).toHaveLength(1);
+    expect(uploaded.body.images[0].url).toMatch(/^\/uploads\/.+\.png$/);
     await request(app.getHttpServer())
-      .get(uploaded.body.imageUrl as string)
+      .get(uploaded.body.images[0].url as string)
       .expect(200);
+  });
+
+  it('supports multi-image upload, rejects 6 images and fake batches, and cleans up files on delete', async () => {
+    const daraToken = await loginAs('dara@example.com', 'member123');
+    const sopheaToken = await loginAs('sophea@example.com', 'member123');
+
+    const post = await request(app.getHttpServer())
+      .post('/posts')
+      .set('Authorization', `Bearer ${daraToken}`)
+      .send({
+        title: 'Multi photo post',
+        content: 'Testing multiple images.',
+        category: 'Sell',
+      })
+      .expect(201);
+
+    expect(post.body.images).toEqual([]);
+
+    // No token -> 401
+    await request(app.getHttpServer())
+      .post(`/posts/${post.body.id}/images`)
+      .attach('images', TINY_PNG, { filename: 'a.png', contentType: 'image/png' })
+      .expect(401);
+
+    // Wrong owner -> 403
+    await request(app.getHttpServer())
+      .post(`/posts/${post.body.id}/images`)
+      .set('Authorization', `Bearer ${sopheaToken}`)
+      .attach('images', TINY_PNG, { filename: 'a.png', contentType: 'image/png' })
+      .expect(403);
+
+    // 6 files -> 400 in uniform error JSON
+    const sixRes = await request(app.getHttpServer())
+      .post(`/posts/${post.body.id}/images`)
+      .set('Authorization', `Bearer ${daraToken}`)
+      .attach('images', TINY_PNG, { filename: '1.png', contentType: 'image/png' })
+      .attach('images', TINY_PNG, { filename: '2.png', contentType: 'image/png' })
+      .attach('images', TINY_PNG, { filename: '3.png', contentType: 'image/png' })
+      .attach('images', TINY_PNG, { filename: '4.png', contentType: 'image/png' })
+      .attach('images', TINY_PNG, { filename: '5.png', contentType: 'image/png' })
+      .attach('images', TINY_PNG, { filename: '6.png', contentType: 'image/png' })
+      .expect(400);
+    expect(sixRes.body).toEqual({
+      statusCode: 400,
+      error: 'Bad Request',
+      message: expect.any(String),
+    });
+
+    // Batch with one fake PNG -> 400 and nothing stored in DB or disk
+    const beforeFiles = readdirSync(uploadDir).length;
+    await request(app.getHttpServer())
+      .post(`/posts/${post.body.id}/images`)
+      .set('Authorization', `Bearer ${daraToken}`)
+      .attach('images', TINY_PNG, { filename: 'ok.png', contentType: 'image/png' })
+      .attach('images', Buffer.from('not an image'), {
+        filename: 'fake.png',
+        contentType: 'image/png',
+      })
+      .expect(400);
+    expect(readdirSync(uploadDir).length).toBe(beforeFiles);
+    const afterBad = await request(app.getHttpServer())
+      .get(`/posts/${post.body.id}`)
+      .expect(200);
+    expect(afterBad.body.images).toEqual([]);
+
+    // Upload 3 valid images -> 201
+    const uploaded = await request(app.getHttpServer())
+      .post(`/posts/${post.body.id}/images`)
+      .set('Authorization', `Bearer ${daraToken}`)
+      .attach('images', TINY_PNG, { filename: '1.png', contentType: 'image/png' })
+      .attach('images', TINY_PNG, { filename: '2.png', contentType: 'image/png' })
+      .attach('images', TINY_PNG, { filename: '3.png', contentType: 'image/png' })
+      .expect(201);
+    expect(uploaded.body.images).toHaveLength(3);
+    expect(uploaded.body).not.toHaveProperty('imageUrl');
+
+    const [img1, img2, img3] = uploaded.body.images as Array<{
+      id: number;
+      url: string;
+    }>;
+
+    // Wrong owner cannot delete an image (403)
+    await request(app.getHttpServer())
+      .delete(`/posts/${post.body.id}/images/${img1.id}`)
+      .set('Authorization', `Bearer ${sopheaToken}`)
+      .expect(403);
+
+    // Owner deletes one image -> 204 and file removed from disk
+    await request(app.getHttpServer())
+      .delete(`/posts/${post.body.id}/images/${img1.id}`)
+      .set('Authorization', `Bearer ${daraToken}`)
+      .expect(204);
+    expect(existsSync(join(uploadDir, basename(img1.url)))).toBe(false);
+
+    // Delete post -> 204 and remaining image files removed from disk
+    await request(app.getHttpServer())
+      .delete(`/posts/${post.body.id}`)
+      .set('Authorization', `Bearer ${daraToken}`)
+      .expect(204);
+    expect(existsSync(join(uploadDir, basename(img2.url)))).toBe(false);
+    expect(existsSync(join(uploadDir, basename(img3.url)))).toBe(false);
+  });
+
+  it('supports multi-image comment uploads, rejects 4 images/invalid/wrong owner/mod, and cascades file cleanup', async () => {
+    const startFileCount = readdirSync(uploadDir).length;
+    const daraToken = await loginAs('dara@example.com', 'member123');
+    const sopheaToken = await loginAs('sophea@example.com', 'member123');
+    const modToken = await loginAs('moderator@example.com', 'moderator123');
+
+    const post = await request(app.getHttpServer())
+      .post('/posts')
+      .set('Authorization', `Bearer ${daraToken}`)
+      .send({
+        title: 'Post with image comments',
+        content: 'Testing comment images.',
+        category: 'Question',
+      })
+      .expect(201);
+
+    // Attach 1 image to the post too so we verify post delete cleans both post + comment files.
+    await request(app.getHttpServer())
+      .post(`/posts/${post.body.id}/images`)
+      .set('Authorization', `Bearer ${daraToken}`)
+      .attach('images', TINY_PNG, { filename: 'p.png', contentType: 'image/png' })
+      .expect(201);
+
+    const parent = await request(app.getHttpServer())
+      .post('/comments')
+      .set('Authorization', `Bearer ${daraToken}`)
+      .send({ postId: post.body.id, content: 'Parent comment' })
+      .expect(201);
+    expect(parent.body.images).toEqual([]);
+
+    // No token -> 401
+    await request(app.getHttpServer())
+      .post(`/comments/${parent.body.id}/images`)
+      .attach('images', TINY_PNG, { filename: 'c.png', contentType: 'image/png' })
+      .expect(401);
+
+    // Wrong owner AND moderator -> 403
+    await request(app.getHttpServer())
+      .post(`/comments/${parent.body.id}/images`)
+      .set('Authorization', `Bearer ${sopheaToken}`)
+      .attach('images', TINY_PNG, { filename: 'c.png', contentType: 'image/png' })
+      .expect(403);
+    await request(app.getHttpServer())
+      .post(`/comments/${parent.body.id}/images`)
+      .set('Authorization', `Bearer ${modToken}`)
+      .attach('images', TINY_PNG, { filename: 'c.png', contentType: 'image/png' })
+      .expect(403);
+
+    // 4 images -> 400 uniform error shape
+    const fourRes = await request(app.getHttpServer())
+      .post(`/comments/${parent.body.id}/images`)
+      .set('Authorization', `Bearer ${daraToken}`)
+      .attach('images', TINY_PNG, { filename: '1.png', contentType: 'image/png' })
+      .attach('images', TINY_PNG, { filename: '2.png', contentType: 'image/png' })
+      .attach('images', TINY_PNG, { filename: '3.png', contentType: 'image/png' })
+      .attach('images', TINY_PNG, { filename: '4.png', contentType: 'image/png' })
+      .expect(400);
+    expect(fourRes.body).toEqual({
+      statusCode: 400,
+      error: 'Bad Request',
+      message: expect.any(String),
+    });
+
+    // Invalid file in batch -> 400 and nothing stored
+    const beforeBad = readdirSync(uploadDir).length;
+    await request(app.getHttpServer())
+      .post(`/comments/${parent.body.id}/images`)
+      .set('Authorization', `Bearer ${daraToken}`)
+      .attach('images', TINY_PNG, { filename: 'ok.png', contentType: 'image/png' })
+      .attach('images', Buffer.from('fake image'), {
+        filename: 'bad.png',
+        contentType: 'image/png',
+      })
+      .expect(400);
+    expect(readdirSync(uploadDir).length).toBe(beforeBad);
+
+    // Upload 2 valid images to parent -> 201
+    const upParent = await request(app.getHttpServer())
+      .post(`/comments/${parent.body.id}/images`)
+      .set('Authorization', `Bearer ${daraToken}`)
+      .attach('images', TINY_PNG, { filename: '1.png', contentType: 'image/png' })
+      .attach('images', TINY_PNG, { filename: '2.png', contentType: 'image/png' })
+      .expect(201);
+    expect(upParent.body.images).toHaveLength(2);
+    const parentImg1 = upParent.body.images[0] as { id: number; url: string };
+
+    // Moderator cannot delete someone else's comment image (403)
+    await request(app.getHttpServer())
+      .delete(`/comments/${parent.body.id}/images/${parentImg1.id}`)
+      .set('Authorization', `Bearer ${modToken}`)
+      .expect(403);
+
+    // Add a reply with an image, then delete parent -> BOTH parent and reply image files disappear
+    const reply = await request(app.getHttpServer())
+      .post('/comments')
+      .set('Authorization', `Bearer ${sopheaToken}`)
+      .send({
+        postId: post.body.id,
+        parentId: parent.body.id,
+        content: 'Reply with image',
+      })
+      .expect(201);
+    const upReply = await request(app.getHttpServer())
+      .post(`/comments/${reply.body.id}/images`)
+      .set('Authorization', `Bearer ${sopheaToken}`)
+      .attach('images', TINY_PNG, { filename: 'r.png', contentType: 'image/png' })
+      .expect(201);
+    const replyImg = upReply.body.images[0] as { id: number; url: string };
+
+    await request(app.getHttpServer())
+      .delete(`/comments/${parent.body.id}`)
+      .set('Authorization', `Bearer ${modToken}`)
+      .expect(204);
+    expect(existsSync(join(uploadDir, basename(parentImg1.url)))).toBe(false);
+    expect(existsSync(join(uploadDir, basename(replyImg.url)))).toBe(false);
+
+    // Add another comment with image and delete the whole post -> uploadDir back to start count
+    const finalComment = await request(app.getHttpServer())
+      .post('/comments')
+      .set('Authorization', `Bearer ${daraToken}`)
+      .send({ postId: post.body.id, content: 'Will vanish with post' })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/comments/${finalComment.body.id}/images`)
+      .set('Authorization', `Bearer ${daraToken}`)
+      .attach('images', TINY_PNG, { filename: 'f.png', contentType: 'image/png' })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .delete(`/posts/${post.body.id}`)
+      .set('Authorization', `Bearer ${daraToken}`)
+      .expect(204);
+    expect(readdirSync(uploadDir).length).toBe(startFileCount);
+  });
+
+  it('handles in-app notifications, privacy (404 for others), moderator warnings, and cascade cleanup', async () => {
+    const daraToken = await loginAs('dara@example.com', 'member123');
+    const sopheaToken = await loginAs('sophea@example.com', 'member123');
+    const modToken = await loginAs('moderator@example.com', 'moderator123');
+
+    // Every notification route requires auth (401)
+    await request(app.getHttpServer()).get('/notifications').expect(401);
+    await request(app.getHttpServer()).get('/notifications/unread-count').expect(401);
+    await request(app.getHttpServer()).patch('/notifications/read-all').expect(401);
+    await request(app.getHttpServer()).patch('/notifications/1/read').expect(401);
+    await request(app.getHttpServer()).delete('/notifications/1').expect(401);
+
+    // Dara creates a post and comments on own post -> 0 notifications
+    const post = await request(app.getHttpServer())
+      .post('/posts')
+      .set('Authorization', `Bearer ${daraToken}`)
+      .send({ title: 'Notify post', content: 'Testing alerts.', category: 'Question' })
+      .expect(201);
+    const selfComment = await request(app.getHttpServer())
+      .post('/comments')
+      .set('Authorization', `Bearer ${daraToken}`)
+      .send({ postId: post.body.id, content: 'Author note' })
+      .expect(201);
+    await request(app.getHttpServer())
+      .get('/notifications/unread-count')
+      .set('Authorization', `Bearer ${daraToken}`)
+      .expect(200)
+      .expect((r) => expect(r.body).toEqual({ count: 0 }));
+
+    // Sophea comments on Dara's post -> Dara gets 1 COMMENT_ON_POST notification
+    await request(app.getHttpServer())
+      .post('/comments')
+      .set('Authorization', `Bearer ${sopheaToken}`)
+      .send({ postId: post.body.id, content: 'Helpful comment from Sophea' })
+      .expect(201);
+
+    // Sophea replies to Dara's comment -> Dara gets 1 REPLY_TO_COMMENT notification (total 2)
+    await request(app.getHttpServer())
+      .post('/comments')
+      .set('Authorization', `Bearer ${sopheaToken}`)
+      .send({
+        postId: post.body.id,
+        parentId: selfComment.body.id,
+        content: 'Reply directly to Dara',
+      })
+      .expect(201);
+
+    const daraList = await request(app.getHttpServer())
+      .get('/notifications')
+      .set('Authorization', `Bearer ${daraToken}`)
+      .expect(200);
+    expect(daraList.body.total).toBe(2);
+    expect(daraList.body.unreadCount).toBe(2);
+    const firstId = daraList.body.items[0].id as number;
+    expect(daraList.body.items[0]).not.toHaveProperty('reporterId');
+    expect(daraList.body.items[0].actor).not.toHaveProperty('email');
+    expect(daraList.body.items[0].actor).not.toHaveProperty('phone');
+
+    // Sophea cannot read, mark, or delete Dara's notification (404, never 403)
+    await request(app.getHttpServer())
+      .patch(`/notifications/${firstId}/read`)
+      .set('Authorization', `Bearer ${sopheaToken}`)
+      .expect(404);
+    await request(app.getHttpServer())
+      .delete(`/notifications/${firstId}`)
+      .set('Authorization', `Bearer ${sopheaToken}`)
+      .expect(404);
+    await request(app.getHttpServer())
+      .get('/notifications/unread-count')
+      .set('Authorization', `Bearer ${daraToken}`)
+      .expect(200)
+      .expect((r) => expect(r.body).toEqual({ count: 2 }));
+
+    // Public endpoints expose no notification data
+    const pubUser = await request(app.getHttpServer()).get('/users/1').expect(200);
+    expect(pubUser.body).not.toHaveProperty('notifications');
+    const pubPost = await request(app.getHttpServer()).get(`/posts/${post.body.id}`).expect(200);
+    expect(pubPost.body).not.toHaveProperty('notifications');
+
+    // Mark one read, then read-all
+    await request(app.getHttpServer())
+      .patch(`/notifications/${firstId}/read`)
+      .set('Authorization', `Bearer ${daraToken}`)
+      .expect(200)
+      .expect((r) => expect(r.body.readAt).toBeTruthy());
+    await request(app.getHttpServer())
+      .get('/notifications/unread-count')
+      .set('Authorization', `Bearer ${daraToken}`)
+      .expect(200)
+      .expect((r) => expect(r.body).toEqual({ count: 1 }));
+    await request(app.getHttpServer())
+      .patch('/notifications/read-all')
+      .set('Authorization', `Bearer ${daraToken}`)
+      .expect(204);
+    await request(app.getHttpServer())
+      .get('/notifications/unread-count')
+      .set('Authorization', `Bearer ${daraToken}`)
+      .expect(200)
+      .expect((r) => expect(r.body).toEqual({ count: 0 }));
+
+    // Report + moderator warn flow
+    const report = await request(app.getHttpServer())
+      .post('/reports')
+      .set('Authorization', `Bearer ${sopheaToken}`)
+      .send({ reason: 'Spam', postId: post.body.id })
+      .expect(201);
+
+    // Member cannot warn (403)
+    await request(app.getHttpServer())
+      .post(`/reports/${report.body.id}/warn`)
+      .set('Authorization', `Bearer ${sopheaToken}`)
+      .send({ message: 'Valid warning message' })
+      .expect(403);
+
+    // Too short (4 chars) -> 400
+    await request(app.getHttpServer())
+      .post(`/reports/${report.body.id}/warn`)
+      .set('Authorization', `Bearer ${modToken}`)
+      .send({ message: 'abcd' })
+      .expect(400);
+
+    // Moderator warns author -> 201, report resolved, WARNING notification with no reporter info
+    const warned = await request(app.getHttpServer())
+      .post(`/reports/${report.body.id}/warn`)
+      .set('Authorization', `Bearer ${modToken}`)
+      .send({ message: 'Please avoid duplicate promotional listings.' })
+      .expect(201);
+    expect(warned.body.report.status).toBe('resolved');
+    expect(warned.body.notification.type).toBe('WARNING');
+    expect(warned.body.notification.actor).toBeNull();
+    expect(warned.body.notification).not.toHaveProperty('reporterId');
+    expect(JSON.stringify(warned.body.notification)).not.toContain('sophea');
+
+    // Second warn -> 409
+    await request(app.getHttpServer())
+      .post(`/reports/${report.body.id}/warn`)
+      .set('Authorization', `Bearer ${modToken}`)
+      .send({ message: 'Second warning attempt' })
+      .expect(409);
+
+    // Moderator cannot warn themself (400)
+    const modPost = await request(app.getHttpServer())
+      .post('/posts')
+      .set('Authorization', `Bearer ${modToken}`)
+      .send({ title: 'Mod announcement', content: 'Rules text.', category: 'Question' })
+      .expect(201);
+    const modReport = await request(app.getHttpServer())
+      .post('/reports')
+      .set('Authorization', `Bearer ${daraToken}`)
+      .send({ reason: 'Spam', postId: modPost.body.id })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/reports/${modReport.body.id}/warn`)
+      .set('Authorization', `Bearer ${modToken}`)
+      .send({ message: 'Warning myself should fail' })
+      .expect(400);
+
+    // Deleting the post cascades and removes its notifications
+    await request(app.getHttpServer())
+      .delete(`/posts/${post.body.id}`)
+      .set('Authorization', `Bearer ${daraToken}`)
+      .expect(204);
+    await request(app.getHttpServer())
+      .get('/notifications')
+      .set('Authorization', `Bearer ${daraToken}`)
+      .expect(200)
+      .expect((r) => expect(r.body.total).toBe(0));
   });
 });

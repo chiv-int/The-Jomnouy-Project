@@ -2,6 +2,8 @@
 
 Vue 3 + TypeScript (strict) + Vite, Vue Router, Pinia. Connects to the real NestJS + PostgreSQL backend in `../backend`.
 
+Typography uses **Reddit Sans** (weights 400, 500, and 600), self-hosted from `@fontsource/reddit-sans` under the **SIL Open Font License 1.1 (OFL-1.1)**.
+
 ## How to run it
 
 1. Start PostgreSQL and the NestJS API (see `../backend/README.md`):
@@ -60,7 +62,7 @@ Playwright uses the seeded demo accounts listed below (`dara@example.com` / `mem
 ## Routes
 | Path | Page | Access |
 |---|---|---|
-| `/` | Home board | Public (category sidebar, debounced search, people search, URL `?sort=newest\|oldest` & `?page=`, pinned-first for logged-in user) |
+| `/` | Home board | Public (category sidebar, debounced search, people search, URL `?category=`, `?q=` & `?page=`, always newest first with pinned-first for logged-in user) |
 | `/login` | Log in | Guests only (redirects home if logged in) |
 | `/signup` | Create account | Guests only (redirects home if logged in) |
 | `/posts/new` | Create post | Logged-in users (`requiresAuth`, supports optional PNG/JPEG/WebP image upload) |

@@ -4,10 +4,13 @@ import type { PrismaService } from '../prisma/prisma.service.js';
 // Shared fake PrismaService for unit tests (W10 Part D).
 // Every database method is a vi.fn() so tests can arrange return values and assert calls.
 export function createPrismaMock() {
-  return {
-    $transaction: vi.fn((arg: unknown) =>
-      Array.isArray(arg) ? Promise.all(arg) : Promise.resolve(arg),
-    ),
+  const mock = {
+    $transaction: vi.fn((arg: unknown) => {
+      if (typeof arg === 'function') {
+        return (arg as (tx: unknown) => unknown)(mock);
+      }
+      return Array.isArray(arg) ? Promise.all(arg) : Promise.resolve(arg);
+    }),
     user: {
       findMany: vi.fn(),
       findUnique: vi.fn(),
@@ -18,9 +21,17 @@ export function createPrismaMock() {
     post: {
       findMany: vi.fn(),
       findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
       count: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      delete: vi.fn(),
+    },
+    postImage: {
+      findMany: vi.fn(),
+      findUnique: vi.fn(),
+      count: vi.fn(),
+      create: vi.fn(),
       delete: vi.fn(),
     },
     comment: {
@@ -28,6 +39,13 @@ export function createPrismaMock() {
       findUnique: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      delete: vi.fn(),
+    },
+    commentImage: {
+      findMany: vi.fn(),
+      findUnique: vi.fn(),
+      count: vi.fn(),
+      create: vi.fn(),
       delete: vi.fn(),
     },
     report: {
@@ -44,7 +62,17 @@ export function createPrismaMock() {
       create: vi.fn(),
       delete: vi.fn(),
     },
+    notification: {
+      findMany: vi.fn(),
+      findFirst: vi.fn(),
+      count: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      updateMany: vi.fn(),
+      deleteMany: vi.fn(),
+    },
   };
+  return mock;
 }
 
 export type PrismaMock = ReturnType<typeof createPrismaMock>;

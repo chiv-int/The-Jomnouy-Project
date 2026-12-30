@@ -3,6 +3,7 @@ import { nextTick, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useOpenMenu } from '@/composables/useOpenMenu'
+import { useNotificationsStore } from '@/stores/notifications'
 import { usePostsStore } from '@/stores/posts'
 import { useSessionStore } from '@/stores/session'
 
@@ -10,6 +11,7 @@ const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
 const postsStore = usePostsStore()
+const notificationsStore = useNotificationsStore()
 const { currentUser } = storeToRefs(session)
 
 // Share the one-menu-at-a-time state with post and comment "..." menus.
@@ -103,6 +105,7 @@ async function handleLogout() {
   }
   session.logout()
   postsStore.clearMyPins()
+  notificationsStore.reset()
 }
 </script>
 

@@ -26,12 +26,21 @@ export const commentsApi = {
     })
   },
 
-  uploadImage(id: number, file: File): Promise<PostComment> {
+  uploadImages(commentId: number, files: File[]): Promise<PostComment> {
     const formData = new FormData()
-    formData.append('image', file)
-    return http<PostComment>(`/comments/${id}/image`, {
+    for (const file of files) {
+      formData.append('images', file)
+    }
+    // Do not set Content-Type; the browser adds the multipart boundary automatically.
+    return http<PostComment>(`/comments/${commentId}/images`, {
       method: 'POST',
       body: formData,
+    })
+  },
+
+  deleteImage(commentId: number, imageId: number): Promise<void> {
+    return http<void>(`/comments/${commentId}/images/${imageId}`, {
+      method: 'DELETE',
     })
   },
 

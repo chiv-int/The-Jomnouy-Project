@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import ItemActionsMenu from '@/components/ItemActionsMenu.vue'
+import ImageCarousel from '@/components/ImageCarousel.vue'
+import ImageViewerModal from '@/components/ImageViewerModal.vue'
 import SharePostButton from '@/components/SharePostButton.vue'
 import EditPostModal from '@/components/EditPostModal.vue'
 import ConfirmDeleteModal from '@/components/ConfirmDeleteModal.vue'
 import ReportModal from '@/components/ReportModal.vue'
-import { BASE_URL } from '@/api/http'
 import { usePostsStore } from '@/stores/posts'
 import { useSessionStore } from '@/stores/session'
+import { formatFullDate, timeAgo } from '@/utils/timeAgo'
 import type { Pin, Post } from '@/types'
 
 const props = defineProps<{
@@ -31,6 +33,7 @@ const postsStore = usePostsStore()
 // Local UI state for this card and its dialogs (kept out of stores).
 const commentCount = ref<number>(0)
 const activeModal = ref<'edit' | 'delete' | 'report' | null>(null)
+const viewerIndex = ref<number | null>(null)
 const pinBusy = ref(false)
 const deleteBusy = ref(false)
 const deleteError = ref('')
@@ -41,11 +44,12 @@ const isOwner = computed(
 )
 const pinned = computed(() => Boolean(props.showUnpin) || postsStore.isPinned(props.post.id))
 
-const formattedDate = computed(() => {
-  const date = new Date(props.post.createdAt)
-  if (Number.isNaN(date.getTime())) return ''
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-})
+function openViewer(index: number) {
+  viewerIndex.value = index
+}
+
+const relativeDate = computed(() => timeAgo(props.post.createdAt))
+const fullDate = computed(() => formatFullDate(props.post.createdAt))
 
 onMounted(async () => {
   try {
@@ -106,28 +110,24 @@ async function confirmDelete() {
 </script>
 
 <template>
-  <article class="feed-post-card" :class="{ 'post-no-image': !post.imageUrl }">
-    <img
-      v-if="post.imageUrl"
-      :src="`${BASE_URL}${post.imageUrl}`"
-      :alt="post.title"
-      class="thumb post-thumb-img"
-    />
+  <article class="feed-post-card">
     <div class="card-body">
       <div class="card-top-row">
         <div class="row post-meta">
-          <span v-if="showPinnedBadge && pinned" class="tag pinned-badge">Pinned</span>
           <span class="tag">{{ post.category }}</span>
-          <span v-if="post.isClosed && post.category !== 'Question'" class="tag closed-badge">
-            Closed
-          </span>
           <span class="muted post-author">
             Posted by
             <RouterLink :to="{ name: 'profile', params: { id: post.userId } }">
               {{ post.author.displayName }}
             </RouterLink>
             <span class="author-handle">@{{ post.author.username }}</span>
-            <template v-if="formattedDate"> · {{ formattedDate }}</template>
+            <template v-if="relativeDate">
+              · <span :title="fullDate">{{ relativeDate }}</span>
+            </template>
+          </span>
+          <span v-if="showPinnedBadge && pinned" class="tag pinned-badge">Pinned</span>
+          <span v-if="post.isClosed && post.category !== 'Question'" class="tag closed-badge">
+            Closed
           </span>
         </div>
 
@@ -147,13 +147,21 @@ async function confirmDelete() {
         />
       </div>
 
-      <h3 class="post-title" :class="{ 'question-title': post.category === 'Question' }">
+      <h2 class="post-title">
         <RouterLink :to="{ name: 'post-detail', params: { id: post.id } }">
           {{ post.title }}
         </RouterLink>
-      </h3>
+      </h2>
 
-      <p class="muted clamp post-preview">{{ post.content }}</p>
+      <p class="clamp post-preview">{{ post.content }}</p>
+
+      <ImageCarousel
+        v-if="post.images.length > 0"
+        :images="post.images"
+        :title="post.title"
+        :height="480"
+        @open="openViewer"
+      />
 
       <!-- Reddit-style action bar: Comments pill + Share pill only -->
       <div class="post-action-bar">
@@ -185,6 +193,16 @@ async function confirmDelete() {
     </div>
 
     <!-- Dialogs owned locally by this PostCard -->
+    <ImageViewerModal
+      :open="viewerIndex !== null"
+      :images="post.images"
+      :index="viewerIndex ?? 0"
+      :label="`for the post ${post.title}`"
+      :title-id="`post-card-viewer-title-${post.id}`"
+      @close="viewerIndex = null"
+      @change-index="viewerIndex = $event"
+    />
+
     <EditPostModal
       :open="activeModal === 'edit'"
       :post="post"

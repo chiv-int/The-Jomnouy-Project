@@ -6,6 +6,7 @@ import PaginationControls from '@/components/PaginationControls.vue'
 import SkeletonCard from '@/components/SkeletonCard.vue'
 import StatePanel from '@/components/StatePanel.vue'
 import { useReportsStore } from '@/stores/reports'
+import { formatFullDate, timeAgo } from '@/utils/timeAgo'
 
 const store = useReportsStore()
 const route = useRoute()
@@ -48,9 +49,7 @@ const filteredBanned = computed(() => {
 
 function formatDate(iso: string | null): string {
   if (!iso) return '—'
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return '—'
-  return date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
+  return timeAgo(iso) || '—'
 }
 
 async function handleUnban(id: number, displayName: string) {
@@ -140,7 +139,7 @@ async function handleUnban(id: number, displayName: string) {
                 </td>
                 <td><span class="tag">Banned</span></td>
                 <td>{{ user.banReason ?? 'Violated community rules' }}</td>
-                <td>{{ formatDate(user.bannedAt) }}</td>
+                <td :title="user.bannedAt ? formatFullDate(user.bannedAt) : undefined">{{ formatDate(user.bannedAt) }}</td>
                 <td>
                   <button
                     type="button"

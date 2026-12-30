@@ -12,7 +12,7 @@ export function makePost(overrides: Record<string, unknown> = {}) {
     title: 'Desk lamp',
     content: 'Warm light, works great.',
     category: 'Sell',
-    imageUrl: null,
+    images: [],
     isClosed: false,
     createdAt: new Date('2026-12-01T08:00:00Z'),
     user: { id: DARA.id, username: DARA.username, displayName: 'Dara' },
@@ -28,6 +28,7 @@ export function makeComment(overrides: Record<string, unknown> = {}) {
     parentId: null,
     content: 'Hello world',
     imageUrl: null,
+    images: [],
     user: { id: DARA.id, username: DARA.username, displayName: 'Dara' },
     ...overrides,
   };
@@ -52,6 +53,20 @@ export function makePin(overrides: Record<string, unknown> = {}) {
     id: 1,
     userId: DARA.id,
     postId: 3,
+    ...overrides,
+  };
+}
+
+export function makeNotification(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 1,
+    type: 'COMMENT_ON_POST' as const,
+    message: null,
+    readAt: null,
+    createdAt: new Date('2026-12-28T08:00:00Z'),
+    actor: { id: SOPHEA.id, username: SOPHEA.username, displayName: 'Sophea' },
+    post: { id: 10, title: 'Desk lamp' },
+    comment: { id: 5, content: 'Hello world' },
     ...overrides,
   };
 }

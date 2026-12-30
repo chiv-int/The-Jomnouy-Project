@@ -53,13 +53,18 @@ export interface PageResult<T> {
   pageSize: number
 }
 
+export interface PostImage {
+  id: number
+  url: string
+}
+
 export interface Post {
   id: number
   userId: number
   title: string
   content: string
   category: Category
-  imageUrl?: string | null
+  images: PostImage[]
   isClosed: boolean
   createdAt: string
   author: Author
@@ -77,7 +82,7 @@ export interface PostComment {
   userId: number
   parentId: number | null
   content: string
-  imageUrl?: string | null
+  images: PostImage[]
   author: Author
 }
 
@@ -125,6 +130,39 @@ export interface Pin {
   id: number
   userId: number
   postId: number
+}
+
+export type NotificationType = 'COMMENT_ON_POST' | 'REPLY_TO_COMMENT' | 'WARNING'
+
+export interface NotificationActor {
+  id: number
+  username: string
+  displayName: string
+}
+
+export interface NotificationPostRef {
+  id: number
+  title: string
+}
+
+export interface NotificationCommentRef {
+  id: number
+  content: string
+}
+
+export interface NotificationItem {
+  id: number
+  type: NotificationType
+  message: string | null
+  readAt: string | null
+  createdAt: string
+  actor: NotificationActor | null
+  post: NotificationPostRef | null
+  comment: NotificationCommentRef | null
+}
+
+export interface NotificationsPage extends PageResult<NotificationItem> {
+  unreadCount: number
 }
 
 // Moderator-only banned user record returned by GET /users/banned.

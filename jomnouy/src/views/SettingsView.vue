@@ -506,7 +506,7 @@ async function removePhone() {
           </span>
           <button
             type="button"
-            class="btn btn-sm btn-danger-outline"
+            class="btn btn-sm btn-danger"
             :disabled="phoneSaving || phoneRemoving"
             @click="removePhone"
           >

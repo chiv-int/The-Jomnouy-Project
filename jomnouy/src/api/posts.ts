@@ -60,12 +60,21 @@ export const postsApi = {
     })
   },
 
-  uploadImage(id: number, file: File): Promise<Post> {
+  uploadImages(postId: number, files: File[]): Promise<Post> {
     const formData = new FormData()
-    formData.append('image', file)
-    return http<Post>(`/posts/${id}/image`, {
+    for (const file of files) {
+      formData.append('images', file)
+    }
+    // Do not set Content-Type; the browser adds the multipart boundary automatically.
+    return http<Post>(`/posts/${postId}/images`, {
       method: 'POST',
       body: formData,
+    })
+  },
+
+  deleteImage(postId: number, imageId: number): Promise<void> {
+    return http<void>(`/posts/${postId}/images/${imageId}`, {
+      method: 'DELETE',
     })
   },
 

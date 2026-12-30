@@ -1,3 +1,6 @@
+import '@fontsource/reddit-sans/400.css'
+import '@fontsource/reddit-sans/500.css'
+import '@fontsource/reddit-sans/600.css'
 import './assets/main.css'
 
 import { createApp } from 'vue'

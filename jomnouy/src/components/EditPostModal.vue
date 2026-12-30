@@ -1,13 +1,12 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import AppModal from '@/components/AppModal.vue'
-import { BASE_URL } from '@/api/http'
+import ImagePicker from '@/components/ImagePicker.vue'
 import { usePostsStore } from '@/stores/posts'
 import { CATEGORIES } from '@/types'
 import type { Category, Post } from '@/types'
 
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024
-const ALLOWED_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp']
+const MAX_POST_IMAGES = 5
 
 const props = defineProps<{
   open: boolean
@@ -26,45 +25,22 @@ const category = ref<Category>('Question')
 const title = ref('')
 const content = ref('')
 const isClosed = ref(false)
-const selectedFile = ref<File | null>(null)
-const previewUrl = ref<string | null>(null)
-const fileError = ref('')
+const newFiles = ref<File[]>([])
+const removedImageIds = ref<number[]>([])
 const submitted = ref(false)
 const saving = ref(false)
 const serverError = ref('')
 
-function clearSelectedFile() {
-  if (previewUrl.value) {
-    URL.revokeObjectURL(previewUrl.value)
-    previewUrl.value = null
-  }
-  selectedFile.value = null
-  fileError.value = ''
-}
-
-function onFileChange(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  clearSelectedFile()
-  if (!file) return
-  if (!ALLOWED_MIME_TYPES.includes(file.type)) {
-    fileError.value = 'Only PNG, JPEG, or WebP images are allowed.'
-    input.value = ''
-    return
-  }
-  if (file.size > MAX_IMAGE_BYTES) {
-    fileError.value = 'Image must be 5 MB or smaller.'
-    input.value = ''
-    return
-  }
-  selectedFile.value = file
-  previewUrl.value = URL.createObjectURL(file)
-}
-
-onUnmounted(clearSelectedFile)
-
 // Only Help, Rent, and Sell posts can be marked Open or Closed; Question posts never show status.
 const supportsStatus = computed(() => category.value !== 'Question')
+
+function resetLocalState() {
+  newFiles.value = []
+  removedImageIds.value = []
+  submitted.value = false
+  saving.value = false
+  serverError.value = ''
+}
 
 // Reset fields fresh from the post whenever the modal opens (no drafts saved).
 watch(
@@ -75,12 +51,10 @@ watch(
       title.value = props.post.title
       content.value = props.post.content
       isClosed.value = Boolean(props.post.isClosed)
-      clearSelectedFile()
-      submitted.value = false
-      saving.value = false
-      serverError.value = ''
+      resetLocalState()
     } else if (!isOpen) {
-      clearSelectedFile()
+      // Clearing newFiles lets ImagePicker revoke preview object URLs immediately.
+      resetLocalState()
     }
   },
 )
@@ -103,30 +77,90 @@ const isValid = computed(
   () => !errors.value.category && !errors.value.title && !errors.value.content,
 )
 
+function markImageRemoved(imageId: number) {
+  if (!removedImageIds.value.includes(imageId)) {
+    removedImageIds.value = [...removedImageIds.value, imageId]
+  }
+}
+
+function undoImageRemoved(imageId: number) {
+  removedImageIds.value = removedImageIds.value.filter((id) => id !== imageId)
+}
+
 async function handleSave() {
   submitted.value = true
   serverError.value = ''
-  if (!isValid.value || !props.post || fileError.value) return
+  if (!isValid.value || !props.post) return
 
+  const postId = props.post.id
   saving.value = true
+  let updated: Post
+  let deletedAny = false
+
+  // Step 1: PATCH text fields first.
   try {
-    let updated = await postsStore.updatePost(props.post.id, {
+    updated = await postsStore.updatePost(postId, {
       category: category.value,
       title: title.value.trim(),
       content: content.value.trim(),
       // Changing a closed post to Question automatically reopens it (isClosed: false).
       isClosed: supportsStatus.value ? isClosed.value : false,
     })
-    if (selectedFile.value) {
-      updated = await postsStore.uploadPostImage(props.post.id, selectedFile.value)
-    }
-    emit('saved', updated)
-    emit('close')
   } catch (e) {
-    serverError.value = e instanceof Error ? e.message : 'Could not save changes.'
-  } finally {
+    const message = e instanceof Error ? e.message : 'Unknown error'
+    serverError.value = `Could not save post details: ${message}`
     saving.value = false
+    return
   }
+
+  // Step 2: DELETE each saved image marked for removal.
+  const idsToDelete = [...removedImageIds.value]
+  for (const imageId of idsToDelete) {
+    try {
+      await postsStore.deletePostImage(postId, imageId)
+      deletedAny = true
+      removedImageIds.value = removedImageIds.value.filter((id) => id !== imageId)
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'Unknown error'
+      serverError.value = `Post details were saved, but removing an image failed: ${message}`
+      saving.value = false
+      return
+    }
+  }
+
+  // Step 3: POST newly added images.
+  if (newFiles.value.length > 0) {
+    try {
+      updated = await postsStore.uploadPostImages(postId, newFiles.value)
+    } catch (e) {
+      if (deletedAny) {
+        try {
+          const refreshed = await postsStore.refreshPost(postId)
+          emit('saved', refreshed)
+        } catch {
+          // Keep current state if refresh also fails.
+        }
+      }
+      const message = e instanceof Error ? e.message : 'Unknown error'
+      serverError.value = `Could not upload new images: ${message}`
+      saving.value = false
+      return
+    }
+  } else if (deletedAny) {
+    // Re-fetch so stores hold the exact final server response after image deletions.
+    try {
+      updated = await postsStore.refreshPost(postId)
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'Unknown error'
+      serverError.value = `Images were removed, but refreshing the post failed: ${message}`
+      saving.value = false
+      return
+    }
+  }
+
+  saving.value = false
+  emit('saved', updated)
+  emit('close')
 }
 </script>
 
@@ -195,37 +229,17 @@ async function handleSave() {
       </label>
       <p v-if="submitted && errors.content" class="error">{{ errors.content }}</p>
 
-      <div class="stack" style="gap: 6px">
-        <label :for="`edit-post-image-${post?.id ?? 'none'}`" class="label-title">
-          Image (optional)
-        </label>
-        <input
-          :id="`edit-post-image-${post?.id ?? 'none'}`"
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          :disabled="saving"
-          @change="onFileChange"
-        />
-        <img
-          v-if="previewUrl"
-          :src="previewUrl"
-          alt="Selected image preview"
-          class="upload-preview-img"
-        />
-        <img
-          v-else-if="post?.imageUrl"
-          :src="`${BASE_URL}${post.imageUrl}`"
-          alt="Current post image"
-          class="upload-preview-img"
-        />
-        <div v-if="selectedFile" class="row" style="justify-content: space-between">
-          <span class="muted">{{ selectedFile.name }}</span>
-          <button type="button" class="btn btn-sm" :disabled="saving" @click="clearSelectedFile">
-            Remove image
-          </button>
-        </div>
-        <p v-if="fileError" class="error" role="alert">{{ fileError }}</p>
-      </div>
+      <ImagePicker
+        v-model="newFiles"
+        :max="MAX_POST_IMAGES"
+        :existing="post?.images ?? []"
+        :removed-ids="removedImageIds"
+        :disabled="saving"
+        :input-id="`edit-post-images-${post?.id ?? 'none'}`"
+        label="Images (optional)"
+        @remove-existing="markImageRemoved"
+        @undo-remove-existing="undoImageRemoved"
+      />
 
       <p v-if="serverError" class="error" role="alert">{{ serverError }}</p>
 
